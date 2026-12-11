@@ -73,6 +73,22 @@ h3.mt { margin-top: 16px; }
 
 .hint { font-size: 11.5px; color: #94a3b8; min-height: 14px; }
 
+.tooltip {
+  position: absolute;
+  pointer-events: none;
+  z-index: 50;
+  padding: 7px 11px;
+  background: #161d26;
+  border: 1px solid #334155;
+  border-radius: 7px;
+  color: #e8eaee;
+  font-size: 12px;
+  line-height: 1.45;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.55);
+  max-width: 300px;
+  white-space: pre-wrap;
+}
+
 @media (max-width: 1000px) {
   .shell { flex-direction: column; height: auto; min-height: 100vh; }
   .panel { width: 100%; border-right: none; border-bottom: 1px solid #2a333f; }

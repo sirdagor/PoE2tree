@@ -116,8 +116,9 @@ async function testReal() {
     const raw = JSON.parse(fs.readFileSync(new URL('../data/data.json', import.meta.url), 'utf8'));
     const real = normalize(raw);
     assert(real.nodeCount === 5593, 'rzeczywisty data.json: 5593 węzłów');
-    assert(real.edgeCount === 2227, 'rzeczywisty data.json: 2227 krawędzi');
+    assert(real.edgeCount === 2227, 'rzeczywisty data.json: 2227 krawędzi (tylko connections)');
     assert(Array.isArray(real.meta.warnings), 'rzeczywisty data.json: lista ostrzeżeń');
+    assert(real.meta.warningCount === 0, 'rzeczywisty data.json: zero ostrzeżeń (out/connections rozbieżność usunięta jako fałszywy alarm)');
     assert(real.bounds.min_x < real.bounds.max_x, 'granice drzewa wyliczone');
     return real;
   } catch (e) {

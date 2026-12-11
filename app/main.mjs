@@ -1,33 +1,79 @@
 import { normalize } from './core/normalizer.mjs';
 import { SkillGraph } from './core/graph.mjs';
-import { Renderer } from './ui/renderer.mjs';
+import { Renderer as OfficialRenderer } from './ui/renderer.mjs';
 
 const NORMALIZED_URL = '../data/data.normalized.json';
 const RAW_URL = '../data/data.json';
+const ASSET_BASE = '../assets';
 
 let graph, renderer;
 let ui = {};
 
 const el = id => document.getElementById(id);
 
+function loadImage(url) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('Nie można załadować: ' + url));
+    img.src = url;
+  });
+}
+
+function loadJson(url) {
+  return fetch(url, { cache: 'no-cache' }).then(r => {
+    if (!r.ok) throw new Error('Brak zasobu: ' + url + ' (' + r.status + ')');
+    return r.json();
+  });
+}
+
+async function loadAssets() {
+  // W trybie standalone (file://) fetch do assetów jest blokowany przez CORS.
+  // Łapiemy błędy i zwracamy puste zasoby — renderer ma fallback do prostych kół/ramek.
+  let skillsData = {}, frameData = {}, lineData = {};
+  let skillsImg = null, frameImg = null, lineImg = null;
+  try {
+    const [sd, fd, ld] = await Promise.all([
+      loadJson(ASSET_BASE + '/skills.json'),
+      loadJson(ASSET_BASE + '/frame.json'),
+      loadJson(ASSET_BASE + '/line.json')
+    ]);
+    skillsData = sd; frameData = fd; lineData = ld;
+  } catch (e) {
+    console.warn("Nie można załadować danych sprite'ów (tryb standalone):", e.message);
+  }
+  try {
+    const [si, fi, li] = await Promise.all([
+      loadImage(ASSET_BASE + '/skills.webp'),
+      loadImage(ASSET_BASE + '/frame.webp'),
+      loadImage(ASSET_BASE + '/line.webp')
+    ]);
+    skillsImg = si; frameImg = fi; lineImg = li;
+  } catch (e) {
+    console.warn("Nie można załadować obrazów sprite'ów (tryb standalone):", e.message);
+  }
+  return { skillsData, frameData, lineData, skillsImg, frameImg, lineImg };
+}
+
 async function loadSnapshot() {
   const status = el('status');
   try {
-    const res = await fetch(NORMALIZED_URL, { cache: 'no-cache' });
-    if (!res.ok) throw new Error('snapshot niedostępny');
-    const snapshot = await res.json();
-    status.textContent = `Wczytano snapshot: ${snapshot.meta.nodeCount} węzłów, ${snapshot.meta.edgeCount} krawędzi`;
-    status.className = 'ok';
-    return snapshot;
-  } catch (err) {
-    status.textContent = 'Brak snapshotu — normalizuję data.json w przeglądarce…';
-    const res = await fetch(RAW_URL, { cache: 'no-cache' });
-    if (!res.ok) throw new Error('Nie można wczytać danych: ' + err.message);
-    const raw = await res.json();
+    let raw;
+    if (typeof window !== 'undefined' && document.getElementById('poe2-raw-data')) {
+      raw = JSON.parse(atob(document.getElementById('poe2-raw-data').textContent));
+    } else {
+      const res = await fetch(RAW_URL, { cache: 'no-cache' });
+      if (!res.ok) throw new Error('snapshot niedostępny');
+      raw = await res.json();
+    }
     const snapshot = normalize(raw);
-    status.textContent = `Znormalizowano: ${snapshot.meta.nodeCount} węzłów, ${snapshot.meta.edgeCount} krawędzi, ostrzeżeń: ${snapshot.meta.warningCount}`;
+    status.textContent = `Wczytano dane: ${snapshot.meta.nodeCount} wezlow, ${snapshot.meta.edgeCount} krawedzi, ostrzezen: ${snapshot.meta.warningCount}`;
     status.className = snapshot.meta.warningCount ? 'warn' : 'ok';
     return snapshot;
+  } catch (err) {
+    status.textContent = 'BŁĄD: ' + err.message;
+    status.className = 'error';
+    throw err;
   }
 }
 
@@ -78,6 +124,48 @@ function initUI() {
     renderer.focusedKey = null;
     renderer.draw();
   });
+
+  const tooltip = el('tooltip');
+  let lastTooltipKey = null;
+  el('tree-canvas').addEventListener('mousemove', (e) => {
+    const key = renderer.getHoveredKey();
+    if (!key) {
+      tooltip.style.display = 'none';
+      lastTooltipKey = null;
+      return;
+    }
+    const rect = el('tree-canvas').getBoundingClientRect();
+    tooltip.style.left = (e.clientX - rect.left + 14) + 'px';
+    tooltip.style.top = (e.clientY - rect.top + 14) + 'px';
+    if (key !== lastTooltipKey) {
+      const n = graph.getNode(key);
+      let html = `<div style="font-weight:bold;color:#f8fafc">${escapeHtml(n.name)}</div>`;
+      html += `<div style="font-size:11px;color:#94a3b8;margin-top:2px">${escapeHtml(n.type)} · Skill ${n.skill == null ? '—' : n.skill}</div>`;
+      if (n.stats && n.stats.length) {
+        html += `<div style="font-size:12px;color:#cbd5e1;margin-top:6px">${n.stats.map(s => escapeHtml(s)).join('<br>')}</div>`;
+      }
+      tooltip.innerHTML = html;
+      lastTooltipKey = key;
+    }
+    tooltip.style.display = 'block';
+  });
+}
+
+function hideDetails() {
+  ui.emptyDetails.style.display = 'block';
+  ui.detailContent.style.display = 'none';
+}
+
+function renderSelection() {
+  updateCounter();
+  renderer.selectedKeys = new Set(graph.selected);
+  renderer.draw();
+  if (graph.selected.size) {
+    const last = [...graph.selected].pop();
+    showDetails(last);
+  } else {
+    if (renderer.hoveredKey) showDetails(renderer.hoveredKey); else hideDetails();
+  }
 }
 
 function renderResults(results) {
@@ -145,24 +233,6 @@ function showDetails(key) {
   });
 }
 
-function hideDetails() {
-  ui.emptyDetails.style.display = 'block';
-  ui.detailContent.style.display = 'none';
-}
-
-function renderSelection() {
-  updateCounter();
-  renderer.selectedKeys = new Set(graph.selected);
-  renderer.draw();
-  if (graph.selected.size) {
-    // szczegóły ostatnio dodanego: detal zostaje, odświeżamy jeśli jest zaznaczony
-    const last = [...graph.selected].pop();
-    showDetails(last);
-  } else {
-    if (renderer.hoveredKey) showDetails(renderer.hoveredKey); else hideDetails();
-  }
-}
-
 function clearSelection() {
   graph.clearSelection();
   renderer.selectedKeys.clear();
@@ -172,7 +242,7 @@ function clearSelection() {
 function exportSelection() {
   const payload = {
     exportedAt: new Date().toISOString(),
-    source: NORMALIZED_URL,
+    source: RAW_URL,
     selectedKeys: [...graph.selected],
     selectedIds: [...graph.selected].map(k => graph.getNode(k)).filter(Boolean).map(n => n.id)
   };
@@ -199,7 +269,7 @@ function handleImport(e) {
         if (graph.getNode(k)) { graph.selected.add(k); imported++; }
       }
       renderSelection();
-      el('import-msg').textContent = `Zaimportowano ${imported} z ${keys.length} węzłów.`;
+      el('import-msg').textContent = `Zaimportowano ${imported} z ${keys.length} wezlow.`;
       setTimeout(() => el('import-msg').textContent = '', 4000);
     } catch (err) {
       el('import-msg').textContent = 'Błąd importu: ' + err.message;
@@ -213,18 +283,30 @@ async function main() {
   const snapshot = await loadSnapshot();
   showSchemaWarnings(snapshot);
   graph = new SkillGraph(snapshot);
-  renderer = new Renderer(el('tree-canvas'), graph);
+
+  // Załaduj zasoby graficzne (sprite'ów)
+  const assets = await loadAssets();
+  renderer = new OfficialRenderer(el('tree-canvas'), graph);
+  renderer.setAssets({
+    skills: assets.skillsImg,
+    frame: assets.frameImg,
+    line: assets.lineImg
+  });
+  renderer.setSpriteData(assets.skillsData.frames, assets.frameData.frames, assets.lineData.frames);
+
   renderer.onSelectionChange = renderSelection;
   renderer.setSize(el('tree-canvas').clientWidth, el('tree-canvas').clientHeight);
+  renderer.fitToBounds();
+
   window.addEventListener('resize', () => {
     renderer.setSize(el('tree-canvas').clientWidth, el('tree-canvas').clientHeight);
     renderer.draw();
   });
-  renderer.fitToBounds();
+
   window.__poe = { graph, renderer };
   initUI();
 
-  // szczegóły po najechaniu (gdy nic nie wybrane)
+  // Szczegóły po najechaniu (gdy nic nie wybrane)
   const origDraw = renderer.draw.bind(renderer);
   let lastHover = null;
   const drawWithHover = () => {
@@ -246,5 +328,5 @@ main().catch(err => {
 function escapeHtml(s) {
   return String(s == null ? '' : s)
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;').replace(/'/g, '&#039;');
+    .replace(/\"/g, '&quot;').replace(/'/g, '&#039;');
 }

@@ -149,21 +149,13 @@ export function normalize(raw, options = {}) {
   }
 
   // --- walidacja spójności grafu ---
+  // Źródłem prawdy dla krawędzi jest wyłącznie pole `connections` (tablica obiektów {to, orbit, orbitX, orbitY}).
+  // Pole `out` to osobna struktura (lista ID stringów) nie powiązana 1:1 z `connections` — nie służy do rysowania krawędzi.
+  // Nie dorabiamy sztucznych krawędzi z `out`, aby nie tworzyć połączeń, których nie ma w danych GGG
+  // (np. niechciane linie do węzłów ascendancy).
   const edges = [];
   const edgeWarnings = [];
   for (const node of Object.values(nodes)) {
-    const outTargets = new Set(node.out);
-    const connTargets = new Set(node.connections.map(c => c.to));
-
-    // out/ vs connections[*].to — rozbieżność logowana jako ostrzeżenie
-    const onlyOut = [...outTargets].filter(t => !connTargets.has(t));
-    const onlyConn = [...connTargets].filter(t => !outTargets.has(t));
-    if (onlyOut.length || onlyConn.length) {
-      edgeWarnings.push(
-        `węzeł "${node.id}": rozbieżność out/connections (out-only: ${onlyOut.join(',')}, conn-only: ${onlyConn.join(',')})`
-      );
-    }
-
     for (const c of node.connections) {
       if (!nodes[c.to]) {
         edgeWarnings.push(`krawędź "${node.id}" -> "${c.to}": cel nie istnieje w węzłach`);

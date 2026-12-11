@@ -129,6 +129,7 @@ export function normalize(raw, options = {}) {
       orbitIndex: num(rawNode.orbitIndex, 0),
       x: num(rawNode.x, 0),
       y: num(rawNode.y, 0),
+      _synthetic: !('x' in rawNode) || !('y' in rawNode),
       out: arr(rawNode.out).map(s => str(s)).filter(Boolean),
       in: arr(rawNode.in).map(s => str(s)).filter(Boolean),
       connections: arr(rawNode.connections).map(c => {
@@ -152,7 +153,7 @@ export function normalize(raw, options = {}) {
   // Źródłem prawdy dla krawędzi jest wyłącznie pole `connections` (tablica obiektów {to, orbit, orbitX, orbitY}).
   // Pole `out` to osobna struktura (lista ID stringów) nie powiązana 1:1 z `connections` — nie służy do rysowania krawędzi.
   // Nie dorabiamy sztucznych krawędzi z `out`, aby nie tworzyć połączeń, których nie ma w danych GGG
-  // (np. niechciane linie do węzłów ascendancy).
+  // (np. niechciane długie linie przez całe drzewo z węzłów startowych klas do odległych węzłów ascendancy).
   const edges = [];
   const edgeWarnings = [];
   for (const node of Object.values(nodes)) {

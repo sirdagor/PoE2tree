@@ -77,7 +77,16 @@ h3.mt { margin-top: 16px; }
 .badges .badge:nth-child(3) { background: #10b981; border-color: #10b981; }
 .badges .badge:nth-child(4) { background: #4cc3d9; border-color: #0891b2; }
 
-.hint { font-size: 11.5px; color: #94a3b8; min-height: 14px; }
+.selection-summary { border: 1px solid #232d38; border-radius: 6px; background: #0f1419; overflow: hidden; }
+.selection-summary .summary-header { padding: 8px 12px; border-bottom: 1px solid #1c2530; background: #161d26; font-weight: 600; color: #f8fafc; font-size: 12.5px; }
+.selection-summary .summary-stats { padding: 6px 12px; border-bottom: 1px solid #1c2530; font-size: 12px; color: #94a3b8; background: #11161d; }
+.selection-nodes { max-height: 420px; overflow-y: auto; }
+.selected-node { padding: 7px 10px; border-bottom: 1px solid #1c2530; font-size: 12px; cursor: pointer; }
+.selected-node:hover { background: #1f2a37; }
+.selected-node:last-child { border-bottom: none; }
+.selected-node .name { font-weight: 600; color: #f8fafc; }
+.selected-node .meta { font-size: 10.5px; color: #94a3b8; margin-top: 2px; }
+.selected-node .stats { font-size: 11px; color: #cbd5e1; margin-top: 4px; }
 
 .tooltip {
   position: absolute;
@@ -294,6 +303,7 @@ function normalize(raw, options = {}) {
       orbitIndex: num(rawNode.orbitIndex, 0),
       x: num(rawNode.x, 0),
       y: num(rawNode.y, 0),
+      _synthetic: !('x' in rawNode) || !('y' in rawNode),
       out: arr(rawNode.out).map(s => str(s)).filter(Boolean),
       in: arr(rawNode.in).map(s => str(s)).filter(Boolean),
       connections: arr(rawNode.connections).map(c => {
@@ -317,7 +327,7 @@ function normalize(raw, options = {}) {
   // Źródłem prawdy dla krawędzi jest wyłącznie pole `connections` (tablica obiektów {to, orbit, orbitX, orbitY}).
   // Pole `out` to osobna struktura (lista ID stringów) nie powiązana 1:1 z `connections` — nie służy do rysowania krawędzi.
   // Nie dorabiamy sztucznych krawędzi z `out`, aby nie tworzyć połączeń, których nie ma w danych GGG
-  // (np. niechciane linie do węzłów ascendancy).
+  // (np. niechciane długie linie przez całe drzewo z węzłów startowych klas do odległych węzłów ascendancy).
   const edges = [];
   const edgeWarnings = [];
   for (const node of Object.values(nodes)) {
@@ -623,105 +633,57 @@ class SkillGraph {
 SkillGraph;
 
 
-// Renderer Canvas w stylu oficjalnego drzewa PoE2 (pathofexile2.com).
-// Używa prawdziwych sprite'ów z arkuszy (skills.webp, frame.webp, line.webp, group-background.webp)
-// na podstawie współrzędnych z grindinggear/poe2-skilltree-export/assets/*.json.
+// Renderer Canvas — czyste renderowanie bez sprite'ów, wyłącznie na podstawie data.json.
+// Węzły, ramki, łuki, etykiety i tło rysowane są geometrycznie na canvasie.
 //
-// Pracuje na SkillGraph; nie posiada stanu aplikacji poza transformem widoku.
+// Architektura:
+//   - Węzły mają STAŁY rozmiar na ekranie (piksele), niezależnie od zoomu canvasa.
+//   - Pozycje węzłów są w jednostkach świata (z data.json), transformowane przez
+//     canvas translate/scale.
+//   - Krawędzie: proste linie lub łuki kołowe (dla tej samej orbity/grupy).
+//   - Tło: ciemne z siatką i pierścieniami orbit rysowanymi czysto na canvasie.
 
 const CULL_PAD = 120; // margines culling w jednostkach świata
 
-// Rozmiary ramki węzła w PIKSELACH EKRANU (niezależnie od zoomu canvasa).
-// Wymiary bazowane na frame.webp: PSSkillFrame 51x51, NotableFrame 76x76,
-// KeystoneFrame 109x111, JewelFrame 76x76, AscendancyFrameNormal 80x80,
-// AscendancyStartNode 45x45.
-//
-// W data.json współrzędne są w jednostkach świata (±22000 bounds).
-// Przy fitToBounds skala wynosi ok. 0.013–0.023, więc węzły oddalone o 300–900
-// units świata są na ekranie w odległości 4–20 pikseli. Promienie muszą być
-// znacznie mniejsze niż ten dystans, inaczej węzły nachodzą na siebie jak bąble.
-// Oficjalne drzewo PoE2 używa małych kółek (normal ~6-8px, notable ~12px, keystone ~18px).
-const FRAME_RADIUS_PX = {
-  normal: 5,        // ~10 px średnica (PSSkillFrame 51)
-  notable: 9,       // ~18 px (NotableFrame 76)
-  keystone: 14,     // ~28 px (KeystoneFrame 109)
-  mastery: 9,       // tak jak notable
-  jewel: 9,         // ~18 px (JewelFrame 76)
-  ascendancyStart: 6, // ~12 px (AscendancyStartNode 45)
-  classStart: 5     // tak jak normal
-};
-
 const BG_COLOR = '#0a0a0f';
+const GRID_COLOR = '#1a1f2b';
 const EDGE_COLOR_NORMAL = 'rgba(74, 85, 104, 0.35)';
 const EDGE_COLOR_ACTIVE = '#b4f0c7';
 const EDGE_COLOR_HOVER = '#ffffff';
-const ORBIT_COLOR = 'rgba(148, 163, 184, 0.12)';
+const ORBIT_COLOR = 'rgba(148, 163, 184, 0.08)';
 
-// Mapa kluczy ramek z frame.webp na podstawie typu i stanu alokacji.
-const FRAME_KEYS = {
-  normal: { unallocated: 'frame:PSSkillFrame', canAllocate: 'frame:PSSkillFrame', allocated: 'frame:PSSkillFrame' },
-  notable: {
-    unallocated: 'frame:NotableFrameUnallocated',
-    canAllocate: 'frame:NotableFrameCanAllocate',
-    allocated: 'frame:NotableFrameAllocated'
-  },
-  keystone: {
-    unallocated: 'frame:KeystoneFrameUnallocated',
-    canAllocate: 'frame:KeystoneFrameCanAllocate',
-    allocated: 'frame:KeystoneFrameAllocated'
-  },
-  mastery: {
-    unallocated: 'frame:PSSkillFrame',
-    canAllocate: 'frame:PSSkillFrame',
-    allocated: 'frame:PSSkillFrame'
-  },
-  jewel: {
-    unallocated: 'frame:JewelFrameUnallocated',
-    canAllocate: 'frame:JewelFrameCanAllocate',
-    allocated: 'frame:JewelFrameAllocated'
-  },
-  ascendancyStart: {
-    unallocated: 'frame:AscendancyFrameNormalUnallocated',
-    canAllocate: 'frame:AscendancyFrameNormalCanAllocate',
-    allocated: 'frame:AscendancyFrameNormalAllocated'
-  },
-  classStart: {
-    unallocated: 'frame:PSSkillFrame',
-    canAllocate: 'frame:PSSkillFrame',
-    allocated: 'frame:PSSkillFrame'
-  }
+// Rozmiary węzłów w PIKSELACH EKRANU (stałe, niezależnie od zoomu).
+// Hierarchia: normal < notable/mastery/jewel < keystone > ascendancyStart > classStart.
+const NODE_RADIUS_PX = {
+  normal: 4,
+  notable: 8,
+  keystone: 13,
+  mastery: 8,
+  jewel: 8,
+  ascendancyStart: 7,
+  classStart: 4
 };
 
-// Ikona węzła z skills.webp: normalActive / notableActive + ścieżka z node.icon.
-function iconKeyFor(node) {
-  const isNotableOrKeystone = node.type === 'notable' || node.type === 'keystone';
-  const prefix = isNotableOrKeystone ? 'notableActive:' : 'normalActive:';
-  return prefix + (node.icon || '');
-}
-
-// Promień ikony wewnątrz ramki (ułamek FRAME_RADIUS_PX).
-const ICON_RADIUS_FACTOR = {
-  normal: 0.55,
-  notable: 0.50,
-  keystone: 0.45,
-  mastery: 0.50,
-  jewel: 0.50,
-  ascendancyStart: 0.60,
-  classStart: 0.55
+// Kolory wypełnienia i obramowania per typ węzła.
+const NODE_STYLE = {
+  normal: { fill: '#0f172a', stroke: '#64748b', glow: 'rgba(148, 163, 184, 0.10)' },
+  notable: { fill: '#1e293b', stroke: '#94a3b8', glow: 'rgba(148, 163, 184, 0.25)' },
+  keystone: { fill: '#1e1b4b', stroke: '#a78bfa', glow: 'rgba(168, 139, 250, 0.40)' },
+  mastery: { fill: '#14532d', stroke: '#4ade80', glow: 'rgba(74, 222, 128, 0.30)' },
+  jewel: { fill: '#4c1d95', stroke: '#8b5cf6', glow: 'rgba(139, 92, 246, 0.25)' },
+  ascendancyStart: { fill: '#581c87', stroke: '#d946ef', glow: 'rgba(217, 70, 239, 0.30)' },
+  classStart: { fill: '#0f172a', stroke: '#64748b', glow: 'rgba(148, 163, 184, 0.10)' }
 };
 
-// Orbit index -> klucz w line.json (Orbit1Normal ... Orbit9Normal)
-const ORBIT_FRAME_KEYS = {
-  0: 'line:Orbit1Normal',
-  1: 'line:Orbit2Normal',
-  2: 'line:Orbit3Normal',
-  3: 'line:Orbit4Normal',
-  4: 'line:Orbit5Normal',
-  5: 'line:Orbit6Normal',
-  6: 'line:Orbit7Normal',
-  7: 'line:Orbit8Normal',
-  8: 'line:Orbit9Normal'
+// Stany alokacji.
+const STATE_STYLE = {
+  unallocated: { fillMod: 1.0, strokeMod: 0.6 },
+  canAllocate: { fillMod: 1.0, strokeMod: 1.0, strokeOverride: '#fbbf24' },
+  allocated: { fillMod: 1.0, strokeMod: 1.2, strokeOverride: '#ffffff' }
 };
+
+// Grid: co ile jednostek świata rysować linię siatki.
+const GRID_STEP = 2000;
 
 class Renderer {
   constructor(canvas, graph) {
@@ -742,12 +704,6 @@ class Renderer {
     this._lastHoverTime = 0;
     this.onHoverChange = null;
 
-    // Zasoby graficzne (ładowane przez setAssets)
-    this.images = {};      // nazwa pliku -> HTMLImageElement
-    this.skillFrames = {}; // klucz skills.json -> {x,y,w,h}
-    this.frameFrames = {}; // klucz frame.json -> {x,y,w,h}
-    this.lineFrames = {};  // klucz line.json -> {x,y,w,h}
-
     this._rafId = null;
     this._dirty = true;
 
@@ -755,22 +711,6 @@ class Renderer {
     window.addEventListener('mousemove', this.onMouseMove.bind(this));
     window.addEventListener('mouseup', this.onMouseUp.bind(this));
     this.canvas.addEventListener('wheel', this.onWheel.bind(this), { passive: false });
-  }
-
-  // ---- ładowanie zasobów ---------------------------------------------------
-  setAssets(assets) {
-    // assets: { skills: HTMLImageElement, frame: HTMLImageElement, line: HTMLImageElement, groupBg: HTMLImageElement }
-    this.images = assets;
-    this._dirty = true;
-    this.requestDraw();
-  }
-
-  setSpriteData(skillsData, frameData, lineData) {
-    this.skillFrames = skillsData || {};
-    this.frameFrames = frameData || {};
-    this.lineFrames = lineData || {};
-    this._dirty = true;
-    this.requestDraw();
   }
 
   // ---- transformacja -------------------------------------------------------
@@ -796,16 +736,9 @@ class Renderer {
     const cy = (min_y + max_y) / 2;
     const scaleX = (this.canvas.clientWidth * (1 - padding * 2)) / width;
     const scaleY = (this.canvas.clientHeight * (1 - padding * 2)) / height;
-    this.scale = Math.min(scaleX, scaleY, 1); // nigdy nie powiększaj powyżej 1:1
+    this.scale = Math.min(scaleX, scaleY, 1);
     this.tx = this.canvas.clientWidth / 2 - cx * this.scale;
     this.ty = this.canvas.clientHeight / 2 - cy * this.scale;
-    this.requestDraw();
-  }
-
-  resetView() {
-    this.scale = 1;
-    this.tx = 0;
-    this.ty = 0;
     this.requestDraw();
   }
 
@@ -814,6 +747,13 @@ class Renderer {
     if (!node) return;
     this.tx = this.canvas.clientWidth / 2 - node.x * this.scale;
     this.ty = this.canvas.clientHeight / 2 - node.y * this.scale;
+    this.requestDraw();
+  }
+
+  resetView() {
+    this.scale = 1;
+    this.tx = 0;
+    this.ty = 0;
     this.requestDraw();
   }
 
@@ -929,7 +869,7 @@ class Renderer {
   }
 
   hitTest(clickX, clickY) {
-    const hitRadius = 30; // ekranowe piksele (większe, bo węzły mają ramki)
+    const hitRadius = 30;
     let best = null;
     let bestDist = hitRadius;
     const vw = this.viewportWorld();
@@ -951,14 +891,13 @@ class Renderer {
     const { width, height } = this.canvas;
     c.save();
     c.clearRect(0, 0, width, height);
-    c.fillStyle = '#0b0e13';
+    c.fillStyle = BG_COLOR;
     c.fillRect(0, 0, width, height);
 
     c.translate(this.tx, this.ty);
     c.scale(this.scale, this.scale);
 
     this.drawBackground(c);
-    this.drawOrbits(c);
     this.drawEdges(c);
     this.drawNodes(c);
 
@@ -967,64 +906,79 @@ class Renderer {
   }
 
   drawBackground(c) {
-    // Głębokie ciemne tło — oficjalne drzewo PoE2.
-    // Nie ma siatki; struktura tworzą pozycje węzłów i orbity.
+    // Ciemne tło z subtelną siatką w world units.
+    const vw = this.viewportWorld();
+    c.save();
+    c.strokeStyle = GRID_COLOR;
+    c.lineWidth = 1 / this.scale;
+    c.globalAlpha = 0.3;
+
+    const startX = Math.floor(vw.l / GRID_STEP) * GRID_STEP;
+    const endX = Math.ceil(vw.r / GRID_STEP) * GRID_STEP;
+    const startY = Math.floor(vw.t / GRID_STEP) * GRID_STEP;
+    const endY = Math.ceil(vw.b / GRID_STEP) * GRID_STEP;
+
+    for (let x = startX; x <= endX; x += GRID_STEP) {
+      c.beginPath();
+      c.moveTo(x, startY);
+      c.lineTo(x, endY);
+      c.stroke();
+    }
+    for (let y = startY; y <= endY; y += GRID_STEP) {
+      c.beginPath();
+      c.moveTo(startX, y);
+      c.lineTo(endX, y);
+      c.stroke();
+    }
+    c.restore();
   }
 
-  // Rysuje pierścienie orbit dla grup, które mają zdefiniowane orbity.
-  drawOrbits(c) {
-    const groups = this.graph.snapshot.groups || {};
-    const lineImg = this.images.line;
-    const vw = this.viewportWorld();
-
-    for (const groupId of Object.keys(groups)) {
-      const g = groups[groupId];
-      if (!g || g.x == null || g.y == null) continue;
-      // Szybki test czy grupa jest w pobliżu viewportu (z dużym marginesem)
-      if (g.x < vw.l - 8000 || g.x > vw.r + 8000 ||
-          g.y < vw.t - 8000 || g.y > vw.b + 8000) continue;
-
-      const orbits = g.orbits || [];
-      for (const orbitIdx of orbits) {
-        const frameKey = ORBIT_FRAME_KEYS[orbitIdx];
-        const frame = this.lineFrames[frameKey];
-        if (!lineImg || !frame) continue;
-
-        // Rozmiar pierścienia z line.json (w pikselach arkusza).
-        // Przeliczamy na world units: 1 piksel arkusza ≈ 1 unit świata.
-        const ringDia = Math.max(frame.w, frame.h);
-        const ringR = ringDia / 2;
-
-        c.save();
-        c.globalAlpha = 0.10;
-        c.drawImage(
-          lineImg,
-          frame.x, frame.y, frame.w, frame.h,
-          g.x - ringR, g.y - ringR, ringDia, ringDia
-        );
-        c.restore();
-      }
-    }
+  // Pierścienie orbit — czyste koła na canvasie wokół centroidu grupy.
+  // Promień węzła w world space (zależny od typu i skali canvasa).
+  nodeWorldRadius(node) {
+    const type = node.type || 'normal';
+    const rPx = NODE_RADIUS_PX[type] || NODE_RADIUS_PX.normal;
+    return rPx / this.scale;
   }
 
   drawEdges(c) {
     const activeEdges = this.graph.allocationEdgeSet();
     const selected = this.graph.selected;
     const vw = this.viewportWorld();
+
     for (const e of this.graph.edges) {
       const a = this.graph.nodes[e.from];
       const b = this.graph.nodes[e.to];
       if (!a || !b) continue;
+      // Pomiń krawędzie z/do węzłów syntetycznych (bez rzeczywistych współrzędnych, np. root)
+      if (a._synthetic || b._synthetic) continue;
       if ((a.x < vw.l && b.x < vw.l) || (a.x > vw.r && b.x > vw.r) ||
           (a.y < vw.t && b.y < vw.t) || (a.y > vw.b && b.y > vw.b)) continue;
+
       const key = e.from < e.to ? e.from + '|' + e.to : e.to + '|' + e.from;
       const active = activeEdges.has(key) ||
         (selected.has(e.from) && selected.has(e.to));
       const hovered = this.hoveredKey === e.from || this.hoveredKey === e.to;
 
+      // Oblicz punkty na krawędziach węzłów (nie w centrach), żeby linie "trafiały" w węzły.
+      const ra = this.nodeWorldRadius(a);
+      const rb = this.nodeWorldRadius(b);
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const dist = Math.hypot(dx, dy);
+      let sx = a.x, sy = a.y, ex = b.x, ey = b.y;
+      if (dist > 0) {
+        const ux = dx / dist;
+        const uy = dy / dist;
+        sx = a.x + ux * ra;
+        sy = a.y + uy * ra;
+        ex = b.x - ux * rb;
+        ey = b.y - uy * rb;
+      }
+
       c.beginPath();
-      c.moveTo(a.x, a.y);
-      c.lineTo(b.x, b.y);
+      c.moveTo(sx, sy);
+      c.lineTo(ex, ey);
       c.strokeStyle = active ? EDGE_COLOR_ACTIVE : (hovered ? EDGE_COLOR_HOVER : EDGE_COLOR_NORMAL);
       c.lineWidth = active ? 3 / this.scale : (hovered ? 2 / this.scale : 1.5 / this.scale);
       c.lineCap = 'round';
@@ -1032,135 +986,119 @@ class Renderer {
     }
   }
 
-  // Pobiera klatkę ze sprite arkusza skills.webp dla ikony węzła.
-  getSkillFrame(node) {
-    const key = iconKeyFor(node);
-    return this.skillFrames[key] || null;
-  }
-
-  // Pobiera klatkę z frame.webp.
-  getFrameKey(node, state) {
-    const t = node.type || 'normal';
-    const map = FRAME_KEYS[t] || FRAME_KEYS.normal;
-    return map[state] || map.unallocated || map.canAllocate || map.allocated;
+  // Zwraca styl węzła per typ + stan alokacji.
+  nodeStyle(node, state) {
+    const type = node.type || 'normal';
+    const base = NODE_STYLE[type] || NODE_STYLE.normal;
+    const st = STATE_STYLE[state] || STATE_STYLE.unallocated;
+    return {
+      fill: base.fill,
+      stroke: st.strokeOverride || base.stroke,
+      glow: base.glow,
+      strokeMod: st.strokeMod
+    };
   }
 
   drawNode(c, node, state) {
     const type = node.type || 'normal';
-    const rPx = FRAME_RADIUS_PX[type] || FRAME_RADIUS_PX.normal;
+    const rPx = NODE_RADIUS_PX[type] || NODE_RADIUS_PX.normal;
     const allocated = state === 'allocated';
     const canAlloc = state === 'canAllocate';
     const hovered = node.key === this.hoveredKey;
     const focused = node.key === this.focusedKey;
 
-    // W world space promień zależy od skali canvasa, aby węzeł miał stały rozmiar ekranowy.
+    // W world space promień zależy od skali canvasa.
     const rWorld = rPx / this.scale;
     const outerRWorld = (rPx + 6) / this.scale;
 
-    // Tło / podświetlenie przy hoverze
-    if (hovered || focused) {
+    const style = this.nodeStyle(node, state);
+
+    // Poświata pod węzłem (bardziej wyrazista dla keystone/notable).
+    const glowSize = type === 'keystone' ? 1.5 : (type === 'notable' ? 1.2 : 1.0);
+    if (hovered || focused || allocated) {
       c.beginPath();
-      c.arc(node.x, node.y, outerRWorld + 4 / this.scale, 0, Math.PI * 2);
-      c.fillStyle = 'rgba(255, 255, 255, 0.10)';
+      c.arc(node.x, node.y, outerRWorld * glowSize + 4 / this.scale, 0, Math.PI * 2);
+      c.fillStyle = style.glow;
       c.fill();
     }
 
-    // Ramka węzła z frame.webp — z walidacją rozmiaru wycinka i docelowego.
-    const frameKey = this.getFrameKey(node, state);
-    const frame = this.frameFrames[frameKey];
-    const img = this.images.frame;
-    if (img && frame) {
-      const fw = frame.w;
-      const fh = frame.h;
-      // Bezwzględny filtr bezpieczeństwa: odrzuć wycinki większe niż 200px źródłowe
-      // lub jeśli wymiary są nieprawidłowe (0, ujemne, nie-liczba).
-      const MAX_SRC = 200;
-      if (fw > 0 && fh > 0 && fw <= MAX_SRC && fh <= MAX_SRC &&
-          Number.isFinite(fw) && Number.isFinite(fh)) {
-        // Dest size w world units, tak aby na ekranie było 2*rPx pikseli.
-        // Odniesienie do PSSkillFrame 51px jako bazy "normal".
-        const drawW = (fw / 51) * (2 * rPx) / this.scale;
-        const drawH = (fh / 51) * (2 * rPx) / this.scale;
-        // Filtr docelowego rozmiaru: nie rysuj jeśli węzeł byłby większy niż 200 world units
-        // (chroni przed gigantycznymi artefaktami przy bardzo małym scale).
-        const MAX_DEST = 200;
-        if (drawW <= MAX_DEST && drawH <= MAX_DEST &&
-            Number.isFinite(drawW) && Number.isFinite(drawH)) {
-          c.drawImage(
-            img,
-            frame.x, frame.y, fw, fh,
-            node.x - drawW / 2, node.y - drawH / 2, drawW, drawH
-          );
-        } else {
-          console.warn(`Renderer: zablokowano ramkę dla węzła "${node.key}" (${frameKey}): dest ${drawW.toFixed(1)}x${drawH.toFixed(1)} > ${MAX_DEST}`);
-          this.drawFallbackNode(c, node, rWorld, allocated, canAlloc);
-        }
-      } else {
-        console.warn(`Renderer: zablokowano ramkę dla węzła "${node.key}" (${frameKey}): source ${fw}x${fh} invalid`);
-        this.drawFallbackNode(c, node, rWorld, allocated, canAlloc);
-      }
-    } else {
-      this.drawFallbackNode(c, node, rWorld, allocated, canAlloc);
-    }
-
-    // Ikona węzła ze skills.webp na środku ramki — z walidacją rozmiaru.
-    const skill = this.getSkillFrame(node);
-    const skillImg = this.images.skills;
-    if (skillImg && skill) {
-      const iconW = skill.w;
-      const iconH = skill.h;
-      const MAX_ICON_SRC = 100;
-      if (iconW > 0 && iconH > 0 && iconW <= MAX_ICON_SRC && iconH <= MAX_ICON_SRC &&
-          Number.isFinite(iconW) && Number.isFinite(iconH)) {
-        const iconFactor = ICON_RADIUS_FACTOR[type] || ICON_RADIUS_FACTOR.normal;
-        const iconDrawW = (2 * rPx * iconFactor) / this.scale * (iconW / 34);
-        const iconDrawH = (2 * rPx * iconFactor) / this.scale * (iconH / 34);
-        const MAX_ICON_DEST = 100;
-        if (iconDrawW <= MAX_ICON_DEST && iconDrawH <= MAX_ICON_DEST &&
-            Number.isFinite(iconDrawW) && Number.isFinite(iconDrawH)) {
-          c.drawImage(
-            skillImg,
-            skill.x, skill.y, iconW, iconH,
-            node.x - iconDrawW / 2, node.y - iconDrawH / 2, iconDrawW, iconDrawH
-          );
-        } else {
-          console.warn(`Renderer: zablokowano ikonę dla węzła "${node.key}" (${iconKeyFor(node)}): dest ${iconDrawW.toFixed(1)}x${iconDrawH.toFixed(1)} > ${MAX_ICON_DEST}`);
-        }
-      } else {
-        console.warn(`Renderer: zablokowano ikonę dla węzła "${node.key}" (${iconKeyFor(node)}): source ${iconW}x${iconH} invalid`);
-      }
-    }
-
-    // Gniazdo klejnotu (dodatkowy krzyż) dla niewykorzystanych jewel socket
-    if (node.flags.jewel && !allocated) {
-      c.strokeStyle = '#fbbf24';
-      c.lineWidth = 1.5 / this.scale;
-      c.beginPath();
-      c.moveTo(node.x - rWorld * 0.45, node.y);
-      c.lineTo(node.x + rWorld * 0.45, node.y);
-      c.moveTo(node.x, node.y - rWorld * 0.45);
-      c.lineTo(node.x, node.y + rWorld * 0.45);
-      c.stroke();
-    }
-  }
-
-  /** Fallback: prosta ramka kołowa gdy brak sprite'u lub został zablokowany przez filtr bezpieczeństwa. */
-  drawFallbackNode(c, node, rWorld, allocated, canAlloc) {
+    // Wypełnienie węzła.
     c.beginPath();
     c.arc(node.x, node.y, rWorld, 0, Math.PI * 2);
-    c.fillStyle = allocated ? '#1e293b' : canAlloc ? '#0f172a' : '#0b0e13';
+    c.fillStyle = allocated ? '#1e293b' : style.fill;
     c.fill();
+
+    // Obramowanie.
     c.beginPath();
     c.arc(node.x, node.y, rWorld, 0, Math.PI * 2);
-    c.strokeStyle = allocated ? '#ffffff' : canAlloc ? '#fbbf24' : 'rgba(148, 163, 184, 0.45)';
-    c.lineWidth = 1.5 / this.scale;
+    c.strokeStyle = style.stroke;
+    c.lineWidth = (1.5 * style.strokeMod) / this.scale;
     c.stroke();
+
+    // Specjalne znaczniki per typ (w pikselach ekranu).
+    c.save();
+    c.translate(node.x, node.y);
+    c.scale(1 / this.scale, 1 / this.scale);
+
+    if (type === 'keystone') {
+      // Krzyż w środku keystone.
+      c.strokeStyle = '#ffffff';
+      c.lineWidth = 2;
+      c.lineCap = 'round';
+      const k = rPx * 0.55;
+      c.beginPath();
+      c.moveTo(-k, 0);
+      c.lineTo(k, 0);
+      c.moveTo(0, -k);
+      c.lineTo(0, k);
+      c.stroke();
+    } else if (type === 'notable' || type === 'mastery') {
+      // Mała kropka w środku.
+      c.fillStyle = '#ffffff';
+      c.beginPath();
+      c.arc(0, 0, rPx * 0.25, 0, Math.PI * 2);
+      c.fill();
+    } else if (type === 'jewel') {
+      // Krzyż dla gniazda klejnotu.
+      c.strokeStyle = '#fbbf24';
+      c.lineWidth = 1.5;
+      const j = rPx * 0.45;
+      c.beginPath();
+      c.moveTo(-j, 0);
+      c.lineTo(j, 0);
+      c.moveTo(0, -j);
+      c.lineTo(0, j);
+      c.stroke();
+    } else if (type === 'ascendancyStart') {
+      // Mała gwiazda (pięcioramienna).
+      c.strokeStyle = '#d946ef';
+      c.lineWidth = 1.5;
+      const s = rPx * 0.5;
+      c.beginPath();
+      for (let i = 0; i < 5; i++) {
+        const a1 = (i * 2 * Math.PI) / 5 - Math.PI / 2;
+        const a2 = ((i + 1) * 2 * Math.PI) / 5 - Math.PI / 2;
+        c.moveTo(Math.cos(a1) * s, Math.sin(a1) * s);
+        c.lineTo(Math.cos(a2) * s, Math.sin(a2) * s);
+      }
+      c.stroke();
+    } else if (type === 'classStart') {
+      // Kwadrat w środku.
+      c.strokeStyle = '#64748b';
+      c.lineWidth = 1.5;
+      const q = rPx * 0.4;
+      c.strokeRect(-q, -q, q * 2, q * 2);
+    }
+
+    c.restore();
   }
 
   drawNodes(c) {
     const selected = this.graph.selected;
     const vw = this.viewportWorld();
     for (const node of Object.values(this.graph.nodes)) {
+      // Pomiń węzły syntetyczne (bez rzeczywistych współrzędnych w data.json, np. root)
+      if (node._synthetic) continue;
       if (node.x < vw.l || node.x > vw.r || node.y < vw.t || node.y > vw.b) continue;
       const state = selected.has(node.key) ? 'allocated'
         : this.graph.canAllocate(node.key) ? 'canAllocate' : 'unallocated';
@@ -1170,9 +1108,7 @@ class Renderer {
 
   drawLabels() {
     const c = this.ctx;
-    // Stały rozmiar fontu w PIKSELACH EKRANU — niezależny od zoomu canvasa.
-    // Poprzednia wersja liczyła 12 / scale (przy scale ~0.013 dawało ~923px),
-    // co powodowało ogromne napisy wypełniające cały ekran.
+    // Stały rozmiar fontu w PIKSELACH EKRANU.
     c.font = 'bold 11px sans-serif';
     c.textAlign = 'center';
     c.textBaseline = 'top';
@@ -1181,13 +1117,14 @@ class Renderer {
     for (const node of Object.values(this.graph.nodes)) {
       if (node.x < vw.l || node.x > vw.r || node.y < vw.t || node.y > vw.b) continue;
       const show = node.key === this.hoveredKey || node.key === this.focusedKey ||
-        selected.has(node.key);
+        selected.has(node.key) ||
+        (node.type === 'keystone' && this.scale > 0.5);
       if (!show) continue;
       const sx = node.x * this.scale + this.tx;
       const sy = node.y * this.scale + this.ty;
-      const r = (FRAME_RADIUS_PX[node.type] || FRAME_RADIUS_PX.normal); // piksele ekranu
+      const r = (NODE_RADIUS_PX[node.type] || NODE_RADIUS_PX.normal);
       let label = (node.name || '');
-      if (label.length > 40) label = label.slice(0, 40) + '…';
+      if (label.length > 45) label = label.slice(0, 45) + '…';
       c.fillStyle = '#e8eaee';
       c.fillText(label, sx, sy + r + 8);
     }
@@ -1207,56 +1144,11 @@ Renderer;
 
 const NORMALIZED_URL = 'data/data.normalized.json';
 const RAW_URL = 'data/data.json';
-const ASSET_BASE = 'assets';
 
 let graph, renderer;
 let ui = {};
 
 const el = id => document.getElementById(id);
-
-function loadImage(url) {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error('Nie można załadować: ' + url));
-    img.src = url;
-  });
-}
-
-function loadJson(url) {
-  return fetch(url, { cache: 'no-cache' }).then(r => {
-    if (!r.ok) throw new Error('Brak zasobu: ' + url + ' (' + r.status + ')');
-    return r.json();
-  });
-}
-
-async function loadAssets() {
-  // W trybie standalone (file://) fetch do assetów jest blokowany przez CORS.
-  // Łapiemy błędy i zwracamy puste zasoby — renderer ma fallback do prostych kół/ramek.
-  let skillsData = {}, frameData = {}, lineData = {};
-  let skillsImg = null, frameImg = null, lineImg = null;
-  try {
-    const [sd, fd, ld] = await Promise.all([
-      loadJson(ASSET_BASE + '/skills.json'),
-      loadJson(ASSET_BASE + '/frame.json'),
-      loadJson(ASSET_BASE + '/line.json')
-    ]);
-    skillsData = sd; frameData = fd; lineData = ld;
-  } catch (e) {
-    console.warn("Nie można załadować danych sprite'ów (tryb standalone):", e.message);
-  }
-  try {
-    const [si, fi, li] = await Promise.all([
-      loadImage(ASSET_BASE + '/skills.webp'),
-      loadImage(ASSET_BASE + '/frame.webp'),
-      loadImage(ASSET_BASE + '/line.webp')
-    ]);
-    skillsImg = si; frameImg = fi; lineImg = li;
-  } catch (e) {
-    console.warn("Nie można załadować obrazów sprite'ów (tryb standalone):", e.message);
-  }
-  return { skillsData, frameData, lineData, skillsImg, frameImg, lineImg };
-}
 
 async function loadSnapshot() {
   const status = el('status');
@@ -1345,13 +1237,21 @@ function initUI() {
       let html = `<div style="font-weight:bold;color:#f8fafc">${escapeHtml(n.name)}</div>`;
       html += `<div style="font-size:11px;color:#94a3b8;margin-top:2px">${escapeHtml(n.type)} · Skill ${n.skill == null ? '—' : n.skill}</div>`;
       if (n.stats && n.stats.length) {
-        html += `<div style="font-size:12px;color:#cbd5e1;margin-top:6px">${n.stats.map(s => escapeHtml(s)).join('<br>')}</div>`;
+        html += `<div style="font-size:12px;color:#cbd5e1;margin-top:6px">${n.stats.map(s => escapeHtml(cleanupStat(s))).join('<br>')}</div>`;
       }
       tooltip.innerHTML = html;
       lastTooltipKey = key;
     }
     tooltip.style.display = 'block';
   });
+}
+
+function cleanupStat(s) {
+  // Usuwa surowe tagi nawiasowe np. [BuffMagnitude|Magnitude] -> BuffMagnitude → Magnitude
+  return String(s == null ? '' : s)
+    .replace(/\[|\]/g, '')
+    .replace(/\|/g, ' → ')
+    .trim();
 }
 
 function hideDetails() {
@@ -1364,11 +1264,68 @@ function renderSelection() {
   renderer.selectedKeys = new Set(graph.selected);
   renderer.draw();
   if (graph.selected.size) {
-    const last = [...graph.selected].pop();
-    showDetails(last);
+    renderSelectionSummary();
   } else {
     if (renderer.hoveredKey) showDetails(renderer.hoveredKey); else hideDetails();
   }
+}
+
+/** Renderuje podsumowanie wszystkich wybranych węzłów w panelu po prawej. */
+function renderSelectionSummary() {
+  ui.emptyDetails.style.display = 'none';
+  ui.detailContent.style.display = 'block';
+
+  const keys = [...graph.selected];
+  const totalStats = {};
+  const byType = {};
+  for (const k of keys) {
+    const n = graph.getNode(k);
+    if (!n) continue;
+    byType[n.type] = (byType[n.type] || 0) + 1;
+    for (const s of (n.stats || [])) {
+      totalStats[s] = (totalStats[s] || 0) + 1;
+    }
+  }
+
+  const statLines = Object.entries(totalStats)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 8)
+    .map(([s, cnt]) => `<li><span style="color:#94a3b8">${escapeHtml(cleanupStat(s))}</span> <span style="color:#22d3ee">×${cnt}</span></li>`)
+    .join('');
+
+  let typeSummary = Object.entries(byType)
+    .map(([t, c]) => `<span style="color:#94a3b8">${escapeHtml(t)}</span> <span style="color:#22d3ee">×${c}</span>`)
+    .join(' · ');
+
+  ui.detailContent.innerHTML = `
+    <div class="selection-summary">
+      <div class="summary-header">Wybrane węzły: <span style="color:#22d3ee">${keys.length}</span></div>
+      <div class="summary-stats">Typy: ${typeSummary || '—'}</div>
+      <div class="selection-nodes">
+        ${keys.map(k => {
+          const n = graph.getNode(k);
+          if (!n) return '';
+          const stats = (n.stats || []).slice(0, 3).map(s => escapeHtml(cleanupStat(s))).join(', ');
+          return `
+            <div class="selected-node" data-key="${escapeHtml(k)}" title="${escapeHtml(n.name)}">
+              <div class="name">${escapeHtml(n.name)}</div>
+              <div class="meta">klucz: ${escapeHtml(k)} · typ: ${n.type} · skill: ${n.skill == null ? '—' : n.skill}</div>
+              ${stats ? `<div class="stats">${stats}${n.stats.length > 3 ? ' …' : ''}</div>` : ''}
+            </div>`;
+        }).join('')}
+      </div>
+      ${statLines ? `<div class="summary-stats" style="border-top:1px solid #1c2530;">Najczęstsze statystyki:<ul class="stats-list" style="margin-top:4px;">${statLines}</ul></div>` : ''}
+    </div>
+  `;
+
+  ui.detailContent.querySelectorAll('.selected-node').forEach(el => {
+    el.addEventListener('click', () => {
+      const key = el.dataset.key;
+      renderer.focusedKey = key;
+      renderer.centerOnNode(key);
+      showDetails(key);
+    });
+  });
 }
 
 function renderResults(results) {
@@ -1425,7 +1382,7 @@ function showDetails(key) {
     <div class="detail-row"><strong>Skill ID:</strong> ${n.skill == null ? '—' : n.skill}</div>
     <div class="detail-row"><strong>Typ:</strong> ${escapeHtml(n.type)} ${flags.length ? `<span class="badges">${flags.map(f => `<span class="badge">${escapeHtml(f)}</span>`).join('')}</span>` : ''}</div>
     <div class="detail-row"><strong>Pozycja:</strong> ${n.x.toFixed(1)}, ${n.y.toFixed(1)} · grupa: ${n.group} · orbita: ${n.orbit}</div>
-    <div class="detail-row"><strong>Statystyki (${n.stats.length}):</strong> <ul class="stats-list">${n.stats.map(s => `<li>${escapeHtml(s)}</li>`).join('') || '<em>brak</em>'}</ul></div>
+    <div class="detail-row"><strong>Statystyki (${n.stats.length}):</strong> <ul class="stats-list">${n.stats.map(s => `<li>${escapeHtml(cleanupStat(s))}</li>`).join('') || '<em>brak</em>'}</ul></div>
     <div class="detail-row"><strong>Wychodzące połączenia (${connections.size}):</strong> ${[...connections].map(t => {
       const tn = graph.getNode(t);
       return `<a href="#" class="node-link" data-key="${escapeHtml(t)}">${escapeHtml(tn ? tn.name : t)}</a>`;
@@ -1487,15 +1444,7 @@ async function main() {
   showSchemaWarnings(snapshot);
   graph = new SkillGraph(snapshot);
 
-  // Załaduj zasoby graficzne (sprite'ów)
-  const assets = await loadAssets();
   renderer = new Renderer(el('tree-canvas'), graph);
-  renderer.setAssets({
-    skills: assets.skillsImg,
-    frame: assets.frameImg,
-    line: assets.lineImg
-  });
-  renderer.setSpriteData(assets.skillsData.frames, assets.frameData.frames, assets.lineData.frames);
 
   renderer.onSelectionChange = renderSelection;
   renderer.setSize(el('tree-canvas').clientWidth, el('tree-canvas').clientHeight);
@@ -1531,7 +1480,7 @@ main().catch(err => {
 function escapeHtml(s) {
   return String(s == null ? '' : s)
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-    .replace(/\"/g, '&quot;').replace(/'/g, '&#039;');
+    .replace(/"/g, '&quot;').replace(/'/g, '&#039;');
 }
 </script>
 </body>

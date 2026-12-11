@@ -71,7 +71,16 @@ h3.mt { margin-top: 16px; }
 .badges .badge:nth-child(3) { background: #10b981; border-color: #10b981; }
 .badges .badge:nth-child(4) { background: #4cc3d9; border-color: #0891b2; }
 
-.hint { font-size: 11.5px; color: #94a3b8; min-height: 14px; }
+.selection-summary { border: 1px solid #232d38; border-radius: 6px; background: #0f1419; overflow: hidden; }
+.selection-summary .summary-header { padding: 8px 12px; border-bottom: 1px solid #1c2530; background: #161d26; font-weight: 600; color: #f8fafc; font-size: 12.5px; }
+.selection-summary .summary-stats { padding: 6px 12px; border-bottom: 1px solid #1c2530; font-size: 12px; color: #94a3b8; background: #11161d; }
+.selection-nodes { max-height: 420px; overflow-y: auto; }
+.selected-node { padding: 7px 10px; border-bottom: 1px solid #1c2530; font-size: 12px; cursor: pointer; }
+.selected-node:hover { background: #1f2a37; }
+.selected-node:last-child { border-bottom: none; }
+.selected-node .name { font-weight: 600; color: #f8fafc; }
+.selected-node .meta { font-size: 10.5px; color: #94a3b8; margin-top: 2px; }
+.selected-node .stats { font-size: 11px; color: #cbd5e1; margin-top: 4px; }
 
 .tooltip {
   position: absolute;

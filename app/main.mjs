@@ -4,56 +4,11 @@ import { Renderer as OfficialRenderer } from './ui/renderer.mjs';
 
 const NORMALIZED_URL = '../data/data.normalized.json';
 const RAW_URL = '../data/data.json';
-const ASSET_BASE = '../assets';
 
 let graph, renderer;
 let ui = {};
 
 const el = id => document.getElementById(id);
-
-function loadImage(url) {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error('Nie można załadować: ' + url));
-    img.src = url;
-  });
-}
-
-function loadJson(url) {
-  return fetch(url, { cache: 'no-cache' }).then(r => {
-    if (!r.ok) throw new Error('Brak zasobu: ' + url + ' (' + r.status + ')');
-    return r.json();
-  });
-}
-
-async function loadAssets() {
-  // W trybie standalone (file://) fetch do assetów jest blokowany przez CORS.
-  // Łapiemy błędy i zwracamy puste zasoby — renderer ma fallback do prostych kół/ramek.
-  let skillsData = {}, frameData = {}, lineData = {};
-  let skillsImg = null, frameImg = null, lineImg = null;
-  try {
-    const [sd, fd, ld] = await Promise.all([
-      loadJson(ASSET_BASE + '/skills.json'),
-      loadJson(ASSET_BASE + '/frame.json'),
-      loadJson(ASSET_BASE + '/line.json')
-    ]);
-    skillsData = sd; frameData = fd; lineData = ld;
-  } catch (e) {
-    console.warn("Nie można załadować danych sprite'ów (tryb standalone):", e.message);
-  }
-  try {
-    const [si, fi, li] = await Promise.all([
-      loadImage(ASSET_BASE + '/skills.webp'),
-      loadImage(ASSET_BASE + '/frame.webp'),
-      loadImage(ASSET_BASE + '/line.webp')
-    ]);
-    skillsImg = si; frameImg = fi; lineImg = li;
-  } catch (e) {
-    console.warn("Nie można załadować obrazów sprite'ów (tryb standalone):", e.message);
-  }
-  return { skillsData, frameData, lineData, skillsImg, frameImg, lineImg };
-}
 
 async function loadSnapshot() {
   const status = el('status');
@@ -142,13 +97,21 @@ function initUI() {
       let html = `<div style="font-weight:bold;color:#f8fafc">${escapeHtml(n.name)}</div>`;
       html += `<div style="font-size:11px;color:#94a3b8;margin-top:2px">${escapeHtml(n.type)} · Skill ${n.skill == null ? '—' : n.skill}</div>`;
       if (n.stats && n.stats.length) {
-        html += `<div style="font-size:12px;color:#cbd5e1;margin-top:6px">${n.stats.map(s => escapeHtml(s)).join('<br>')}</div>`;
+        html += `<div style="font-size:12px;color:#cbd5e1;margin-top:6px">${n.stats.map(s => escapeHtml(cleanupStat(s))).join('<br>')}</div>`;
       }
       tooltip.innerHTML = html;
       lastTooltipKey = key;
     }
     tooltip.style.display = 'block';
   });
+}
+
+function cleanupStat(s) {
+  // Usuwa surowe tagi nawiasowe np. [BuffMagnitude|Magnitude] -> BuffMagnitude → Magnitude
+  return String(s == null ? '' : s)
+    .replace(/\[|\]/g, '')
+    .replace(/\|/g, ' → ')
+    .trim();
 }
 
 function hideDetails() {
@@ -161,11 +124,68 @@ function renderSelection() {
   renderer.selectedKeys = new Set(graph.selected);
   renderer.draw();
   if (graph.selected.size) {
-    const last = [...graph.selected].pop();
-    showDetails(last);
+    renderSelectionSummary();
   } else {
     if (renderer.hoveredKey) showDetails(renderer.hoveredKey); else hideDetails();
   }
+}
+
+/** Renderuje podsumowanie wszystkich wybranych węzłów w panelu po prawej. */
+function renderSelectionSummary() {
+  ui.emptyDetails.style.display = 'none';
+  ui.detailContent.style.display = 'block';
+
+  const keys = [...graph.selected];
+  const totalStats = {};
+  const byType = {};
+  for (const k of keys) {
+    const n = graph.getNode(k);
+    if (!n) continue;
+    byType[n.type] = (byType[n.type] || 0) + 1;
+    for (const s of (n.stats || [])) {
+      totalStats[s] = (totalStats[s] || 0) + 1;
+    }
+  }
+
+  const statLines = Object.entries(totalStats)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 8)
+    .map(([s, cnt]) => `<li><span style="color:#94a3b8">${escapeHtml(cleanupStat(s))}</span> <span style="color:#22d3ee">×${cnt}</span></li>`)
+    .join('');
+
+  let typeSummary = Object.entries(byType)
+    .map(([t, c]) => `<span style="color:#94a3b8">${escapeHtml(t)}</span> <span style="color:#22d3ee">×${c}</span>`)
+    .join(' · ');
+
+  ui.detailContent.innerHTML = `
+    <div class="selection-summary">
+      <div class="summary-header">Wybrane węzły: <span style="color:#22d3ee">${keys.length}</span></div>
+      <div class="summary-stats">Typy: ${typeSummary || '—'}</div>
+      <div class="selection-nodes">
+        ${keys.map(k => {
+          const n = graph.getNode(k);
+          if (!n) return '';
+          const stats = (n.stats || []).slice(0, 3).map(s => escapeHtml(cleanupStat(s))).join(', ');
+          return `
+            <div class="selected-node" data-key="${escapeHtml(k)}" title="${escapeHtml(n.name)}">
+              <div class="name">${escapeHtml(n.name)}</div>
+              <div class="meta">klucz: ${escapeHtml(k)} · typ: ${n.type} · skill: ${n.skill == null ? '—' : n.skill}</div>
+              ${stats ? `<div class="stats">${stats}${n.stats.length > 3 ? ' …' : ''}</div>` : ''}
+            </div>`;
+        }).join('')}
+      </div>
+      ${statLines ? `<div class="summary-stats" style="border-top:1px solid #1c2530;">Najczęstsze statystyki:<ul class="stats-list" style="margin-top:4px;">${statLines}</ul></div>` : ''}
+    </div>
+  `;
+
+  ui.detailContent.querySelectorAll('.selected-node').forEach(el => {
+    el.addEventListener('click', () => {
+      const key = el.dataset.key;
+      renderer.focusedKey = key;
+      renderer.centerOnNode(key);
+      showDetails(key);
+    });
+  });
 }
 
 function renderResults(results) {
@@ -222,7 +242,7 @@ function showDetails(key) {
     <div class="detail-row"><strong>Skill ID:</strong> ${n.skill == null ? '—' : n.skill}</div>
     <div class="detail-row"><strong>Typ:</strong> ${escapeHtml(n.type)} ${flags.length ? `<span class="badges">${flags.map(f => `<span class="badge">${escapeHtml(f)}</span>`).join('')}</span>` : ''}</div>
     <div class="detail-row"><strong>Pozycja:</strong> ${n.x.toFixed(1)}, ${n.y.toFixed(1)} · grupa: ${n.group} · orbita: ${n.orbit}</div>
-    <div class="detail-row"><strong>Statystyki (${n.stats.length}):</strong> <ul class="stats-list">${n.stats.map(s => `<li>${escapeHtml(s)}</li>`).join('') || '<em>brak</em>'}</ul></div>
+    <div class="detail-row"><strong>Statystyki (${n.stats.length}):</strong> <ul class="stats-list">${n.stats.map(s => `<li>${escapeHtml(cleanupStat(s))}</li>`).join('') || '<em>brak</em>'}</ul></div>
     <div class="detail-row"><strong>Wychodzące połączenia (${connections.size}):</strong> ${[...connections].map(t => {
       const tn = graph.getNode(t);
       return `<a href="#" class="node-link" data-key="${escapeHtml(t)}">${escapeHtml(tn ? tn.name : t)}</a>`;
@@ -284,15 +304,7 @@ async function main() {
   showSchemaWarnings(snapshot);
   graph = new SkillGraph(snapshot);
 
-  // Załaduj zasoby graficzne (sprite'ów)
-  const assets = await loadAssets();
   renderer = new OfficialRenderer(el('tree-canvas'), graph);
-  renderer.setAssets({
-    skills: assets.skillsImg,
-    frame: assets.frameImg,
-    line: assets.lineImg
-  });
-  renderer.setSpriteData(assets.skillsData.frames, assets.frameData.frames, assets.lineData.frames);
 
   renderer.onSelectionChange = renderSelection;
   renderer.setSize(el('tree-canvas').clientWidth, el('tree-canvas').clientHeight);
@@ -328,5 +340,5 @@ main().catch(err => {
 function escapeHtml(s) {
   return String(s == null ? '' : s)
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-    .replace(/\"/g, '&quot;').replace(/'/g, '&#039;');
+    .replace(/"/g, '&quot;').replace(/'/g, '&#039;');
 }

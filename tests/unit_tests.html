@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PoE2 Skill Tree — testy jednostkowe normalizatora</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'/%3E">
+<link rel="stylesheet" href="../app/style.css">
+<style>
+  .panel { width: 700px; border: none; }
+  #output { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; white-space: pre-wrap; background: #0b0e13; padding: 12px; border-radius: 6px; border: 1px solid #232d38; }
+  .pass { color: #86efac; } .fail { color: #fca5a5; } .summary { font-weight: bold; }
+</style>
+</head>
+<body>
+<header class="bar"><h1>Testy jednostkowe — normalizator schematu PoE2</h1></header>
+<div class="shell">
+  <aside class="panel">
+    <h3>Wyniki</h3>
+    <div id="output">Uruchamianie testów…</div>
+    <p style="margin-top:10px;color:#94a3b8;font-size:12px;">Testy działają na wycinku danych zgodnym ze strukturą <code>data.json</code> z <code>grindinggear/poe2-skilltree-export</code> oraz (w node) na pełnym pliku <code>data/data.json</code>.</p>
+  </aside>
+  <main class="viewport" style="display:none;"></main>
+</div>
+<script type="module">
+  import { runTests } from './normalizer.test.mjs';
+  const out = document.getElementById('output');
+  const lines = [];
+  runTests().then(r => {
+    for (const res of r.results) lines.push(`${res.ok ? 'PASS' : 'FAIL'}: ${res.msg}`);
+    lines.push('');
+    lines.push(`SUMMARY: ${r.passed} passed, ${r.failed} failed`);
+    out.textContent = lines.join('\n');
+    out.className = r.failed ? 'fail' : 'pass';
+    if (r.failed) out.style.color = '#fca5a5';
+  }).catch(e => {
+    out.textContent = 'BŁĄD TESTÓW: ' + e;
+    out.style.color = '#fca5a5';
+  });
+</script>
+</body>
+</html>

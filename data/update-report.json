@@ -1,0 +1,98 @@
+{
+ "startedAt": "2026-12-11T13:05:15.483Z",
+ "source": "lokalny",
+ "steps": [
+  {
+   "msg": "Kopiowanie data.json i assets z lokalnego klona: C:/AI/PoE/source-repo…",
+   "at": "2026-12-11T13:05:15.483Z"
+  },
+  {
+   "msg": "Zasoby: 19/19 skopiowano.",
+   "at": "2026-12-11T13:05:15.500Z"
+  },
+  {
+   "msg": "Normalizacja danych (app/core/normalizer.mjs)…",
+   "at": "2026-12-11T13:05:15.500Z"
+  },
+  {
+   "msg": "Różnice vs poprzedni snapshot: +0 -0 ~0 węzłów.",
+   "at": "2026-12-11T13:05:15.666Z"
+  }
+ ],
+ "warnings": [],
+ "errors": [],
+ "finishedAt": "2026-12-11T13:05:15.704Z",
+ "snapshot": {
+  "nodeCount": 5593,
+  "edgeCount": 2227,
+  "warningCount": 3129,
+  "warnings": [
+   "węzeł \"lightning14\": rozbieżność out/connections (out-only: 11578, conn-only: )",
+   "węzeł \"AscendancyDuelist1Style3Choice2Notable1\": rozbieżność out/connections (out-only: 34566, conn-only: )",
+   "węzeł \"passive_keystone_zealots_oath\": rozbieżność out/connections (out-only: 39131, conn-only: )",
+   "węzeł \"blind2\": rozbieżność out/connections (out-only: 58426, conn-only: )",
+   "węzeł \"chill_and_freeze19_\": rozbieżność out/connections (out-only: 15698, conn-only: )",
+   "węzeł \"physical58\": rozbieżność out/connections (out-only: 62376, conn-only: )",
+   "węzeł \"AscendancyMonk3Start\": rozbieżność out/connections (out-only: 32771,17923, conn-only: )",
+   "węzeł \"mana_regeneration49\": rozbieżność out/connections (out-only: 27234, conn-only: )",
+   "węzeł \"minion_offence41\": rozbieżność out/connections (out-only: 8737, conn-only: )",
+   "węzeł \"attack_speed2_\": rozbieżność out/connections (out-only: 52442, conn-only: )",
+   "węzeł \"energy_shield34_\": rozbieżność out/connections (out-only: 44359, conn-only: )",
+   "węzeł \"mana_flasks22\": rozbieżność out/connections (out-only: 25186, conn-only: )",
+   "węzeł \"elemental27\": rozbieżność out/connections (out-only: 26098, conn-only: )",
+   "węzeł \"accuracy6\": rozbieżność out/connections (out-only: 6274, conn-only: )",
+   "węzeł \"shadow_stealth23_\": rozbieżność out/connections (out-only: 47569, conn-only: )",
+   "węzeł \"minion_reservation15_\": rozbieżność out/connections (out-only: 46365, conn-only: )",
+   "węzeł \"mastery_lightning150\": rozbieżność out/connections (out-only: 50498, conn-only: )",
+   "węzeł \"boss_slaying2_\": rozbieżność out/connections (out-only: 58814, conn-only: )",
+   "węzeł \"poison41\": rozbieżność out/connections (out-only: 1205, conn-only: )",
+   "węzeł \"deflect63\": rozbieżność out/connections (out-only: 9652, conn-only: )",
+   "węzeł \"bow8\": rozbieżność out/connections (out-only: 25992,60764,21112, conn-only: )",
+   "węzeł \"cold_penetration22\": rozbieżność out/connections (out-only: 29370, conn-only: )",
+   "węzeł \"triggers19\": rozbieżność out/connections (out-only: 20140, conn-only: )",
+   "węzeł \"jewel_slot2012\": rozbieżność out/connections (out-only: 64770, conn-only: )",
+   "węzeł \"grenades6\": rozbieżność out/connections (out-only: 48429, conn-only: )",
+   "węzeł \"attributes107\": rozbieżność out/connections (out-only: 2847, conn-only: )",
+   "węzeł \"armour17\": rozbieżność out/connections (out-only: 54340, conn-only: )",
+   "węzeł \"443\": rozbieżność out/connections (out-only: 47628, conn-only: )",
+   "węzeł \"467\": rozbieżność out/connections (out-only: 3610, conn-only: )",
+   "węzeł \"attributes113\": rozbieżność out/connections (out-only: 3744, conn-only: )",
+   "węzeł \"energy_shield_and_armour9\": rozbieżność out/connections (out-only: 6416, conn-only: )",
+   "węzeł \"attacks_and_spells7\": rozbieżność out/connections (out-only: 49734, conn-only: )",
+   "węzeł \"mace5\": rozbieżność out/connections (out-only: 2645, conn-only: )",
+   "węzeł \"AscendancyHuntress1Small2\": rozbieżność out/connections (out-only: 41008, conn-only: )",
+   "węzeł \"criticals45\": rozbieżność out/connections (out-only: 34621, conn-only: )",
+   "węzeł \"glory23\": rozbieżność out/connections (out-only: 14509, conn-only: )",
+   "węzeł \"criticals42\": rozbieżność out/connections (out-only: 13419, conn-only: )",
+   "węzeł \"dagger5\": rozbieżność out/connections (out-only: 56366, conn-only: )",
+   "węzeł \"armour_and_evasion55\": rozbieżność out/connections (out-only: 1861, conn-only: )",
+   "węzeł \"duelist47\": rozbieżność out/connections (out-only: 63710, conn-only: )",
+   "węzeł \"mana_flasks29\": rozbieżność out/connections (out-only: 15740, conn-only: )",
+   "węzeł \"companions66\": rozbieżność out/connections (out-only: 24948, conn-only: )",
+   "węzeł \"dexterity46\": rozbieżność out/connections (out-only: 3419,15775,29959, conn-only: )",
+   "węzeł \"area_attacks36\": rozbieżność out/connections (out-only: 6952, conn-only: )",
+   "węzeł \"minion_reservation7_\": rozbieżność out/connections (out-only: 47420, conn-only: )",
+   "węzeł \"oracle_solo_commander1\": rozbieżność out/connections (out-only: 22133, conn-only: )",
+   "węzeł \"AscendancyMercenary1Small9\": rozbieżność out/connections (out-only: 1988, conn-only: )",
+   "węzeł \"energy_shield_and_armour34\": rozbieżność out/connections (out-only: 18959, conn-only: )",
+   "węzeł \"channelling17\": rozbieżność out/connections (out-only: 36556, conn-only: )",
+   "węzeł \"fissure6\": rozbieżność out/connections (out-only: 43235, conn-only: )"
+  ]
+ },
+ "diff": {
+  "addedCount": 0,
+  "removedCount": 0,
+  "added": [],
+  "removed": [],
+  "changedCount": 0,
+  "changed": [],
+  "schemaChanges": {
+   "addedTopLevel": [],
+   "removedTopLevel": [],
+   "addedNodeKeys": [],
+   "removedNodeKeys": [],
+   "addedNodeKeysTotal": 0
+  },
+  "summary": "Dodano 0 węzłów, usunięto 0, zmieniono 0 węzłów."
+ }
+}

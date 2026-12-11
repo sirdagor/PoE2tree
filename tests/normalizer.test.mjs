@@ -1,0 +1,140 @@
+// Testy jednostkowe warstwy normalizacji (parser/adapter schematu).
+// Uruchomienie w node:  node tests/normalizer.test.mjs
+// W przeglądarce: importowane przez tests/unit_tests.html
+
+import { normalize, diffSnapshots } from '../app/core/normalizer.mjs';
+
+let passed = 0;
+let failed = 0;
+const results = [];
+
+function assert(cond, msg) {
+  const ok = !!cond;
+  if (ok) passed++; else failed++;
+  results.push({ ok, msg });
+  if (!ok) console.log('FAIL:', msg);
+}
+
+function fragment() {
+  // Fragment zaprojektowany ręcznie na wzorzec prawdziwego data.json z repo GGG.
+  return {
+    tree: 'Default',
+    nodes: {
+      root: { group: 0, orbit: 0, orbitIndex: 0, out: ['n1', 'n2'], in: [] },
+      n1: {
+        id: 'passive_life_1', skill: 1001, name: 'Life Node', icon: 'Art/2DArt/SkillIcons/passives/life.png',
+        stats: ['+40 to maximum Life'], group: 5, orbit: 1, orbitIndex: 0, x: 100, y: 200,
+        isNotable: true, out: [], in: ['root'],
+        connections: [{ to: 'n2', orbit: 2, orbitX: 150, orbitY: 250 }]
+      },
+      n2: {
+        skill: 1002, name: 'Keystone Example', group: 5, orbit: 1, orbitIndex: 1,
+        x: 150, y: 250, isKeystone: true, stats: [], out: [], in: ['root'],
+        connections: []
+      },
+      n3: {
+        id: 'jewel_socket_1', skill: 1003, name: 'Jewel Socket', group: 10, orbit: 0, orbitIndex: 0,
+        x: 300, y: 300, isJewelSocket: true, stats: [], out: [], in: []
+      },
+      // węzeł z nieznanym kluczem — adapter ma ostrzec, nie wywalić aplikacji
+      n4: {
+        id: 'weird', skill: 1004, name: 'Weird Node', group: 99, orbit: 0, orbitIndex: 0,
+        x: 0, y: 0, stats: [], out: [], in: [],
+        future_field: 'should produce a warning'
+      },
+      // połączenie do nieistniejącego celu — walidacja grafu
+      n5: {
+        skill: 1005, group: 99, orbit: 0, orbitIndex: 0,
+        x: 10, y: 10, stats: [], out: ['ghost'], in: [],
+        connections: [{ to: 'ghost', orbit: 1, orbitX: 0, orbitY: 0 }]
+      }
+    },
+    classes: [{ name: 'Marauder', base_str: 15, base_dex: 7, base_int: 7, ascendancies: [] }],
+    groups: { '5': { x: 100, y: 200, orbits: [1, 2], nodes: ['n1', 'n2'] } },
+    jewelSlots: [1003],
+    skillOverrides: {},
+    min_x: -1000, min_y: -1000, max_x: 1000, max_y: 1000
+  };
+}
+
+const snap = normalize(fragment());
+
+// 1.基本owa struktura wyjścia
+assert(snap.nodeCount === 6, 'nodeCount = 6 (root + 5 węzłów)');
+assert(Array.isArray(snap.edges), 'edges to tablica');
+assert(typeof snap.meta === 'object' && Array.isArray(snap.meta.warnings), 'meta z listą ostrzeżeń');
+assert(snap.meta.warningCount > 0, 'wygenerowano ostrzeżenia (nieznany klucz + nieistniejący cel)');
+
+// 2. Każdy węzeł ma spójny schemat z fallbackami
+for (const [key, n] of Object.entries(snap.nodes)) {
+  assert(typeof n.key === 'string' && n.key.length > 0, `węzeł ma klucz grafu: ${key}`);
+  assert(typeof n.name === 'string' && n.name.length > 0, `węzeł ma nazwę: ${key}`);
+  assert(Array.isArray(n.stats), `stats tablica: ${key}`);
+  assert(Array.isArray(n.out), `out tablica: ${key}`);
+  assert(Array.isArray(n.in), `in tablica: ${key}`);
+  assert(Array.isArray(n.connections), `connections tablica: ${key}`);
+  assert(typeof n.type === 'string' && n.type.length > 0, `type ustawione: ${key}`);
+  assert(typeof n.flags === 'object', `flags obiekt: ${key}`);
+  assert(typeof n.x === 'number' && typeof n.y === 'number', `współrzędne liczby: ${key}`);
+}
+
+// 3. Klasyfikacja typów z prawdziwych flag data.json
+assert(snap.nodes.n1.type === 'notable', 'flaga isNotable -> type notable');
+assert(snap.nodes.n2.type === 'keystone', 'flaga isKeystone -> type keystone');
+assert(snap.nodes.n3.type === 'jewel', 'flaga isJewelSocket -> type jewel');
+assert(snap.nodes.root.type === 'classStart', 'grupa 0 -> type classStart');
+assert(snap.nodes.n4.type === 'normal', 'brak flag -> type normal');
+
+// 4. Rozbicie pol: id z pola danych, klucz grafu ze słownika
+assert(snap.nodes.n1.id === 'passive_life_1', 'id z pola danych');
+assert(snap.nodes.n1.key === 'n1', 'klucz grafu ze słownika');
+assert(snap.nodes.root.id === 'root', 'węzeł bez pola id dostaje fallback klucza');
+
+// 5. Ostrzeżenia: nieznany klucz i nieistniejący cel połączenia
+const msgs = snap.meta.warnings.join(' | ');
+assert(msgs.includes('future_field'), 'ostrzeżenie o nieznanym kluczu w węźle');
+assert(msgs.includes('ghost'), 'ostrzeżenie o nieistniejącym celu krawędzi');
+assert(!snap.edges.some(e => e.to === 'ghost'), 'krawędź do nieistniejącego celu została odrzucona');
+assert(snap.edges.some(e => e.from === 'n1' && e.to === 'n2'), 'prawidłowa krawędź zachowana');
+
+// 6. skillOverrides uzupełniają nazwy (np. atrybuty)
+const snapWithOverride = normalize({ ...fragment(), skillOverrides: { '1005': { id: 'generic_str', skill: 1005, name: 'Strength', stats: ['+5 to Strength'] } } });
+assert(snapWithOverride.nodes.n5.name === 'Strength', 'skillOverrides nadpisuje nazwę');
+
+// 7. diffSnapshots: wykrywa dodane/usunięte/zmienione węzły
+const snapB = normalize({ ...fragment(), nodes: { ...fragment().nodes, n6: { id: 'new', skill: 2000, name: 'New', group: 1, orbit: 0, orbitIndex: 0, x: 1, y: 1, stats: [], out: [], in: [] } } });
+delete snapB.nodes.n3;
+const d = diffSnapshots(snap, snapB);
+assert(d.added.includes('n6'), 'diff wykrywa dodany węzeł');
+assert(d.removed.includes('n3'), 'diff wykrywa usunięty węzeł');
+assert(d.addedCount === 1 && d.removedCount === 1 && d.changedCount === 0, 'diff: 1 dodano, 1 usunięto, 0 zmieniono');
+
+// 8. Pełny prawdziwy data.json — normalizacja nie rzuca błędu
+async function testReal() {
+  try {
+    const fs = await import('fs');
+    const raw = JSON.parse(fs.readFileSync(new URL('../data/data.json', import.meta.url), 'utf8'));
+    const real = normalize(raw);
+    assert(real.nodeCount === 5593, 'rzeczywisty data.json: 5593 węzłów');
+    assert(real.edgeCount === 2227, 'rzeczywisty data.json: 2227 krawędzi');
+    assert(Array.isArray(real.meta.warnings), 'rzeczywisty data.json: lista ostrzeżeń');
+    assert(real.bounds.min_x < real.bounds.max_x, 'granice drzewa wyliczone');
+    return real;
+  } catch (e) {
+    assert(false, `rzeczywisty data.json: ${e.message}`);
+  }
+}
+
+const isNode = typeof process !== 'undefined' && !!process.versions && !!process.versions.node;
+
+export async function runTests() {
+  if (isNode) await testReal();
+  return { passed, failed, results };
+}
+
+// node CLI
+if (isNode && process.argv[1] && process.argv[1].endsWith('normalizer.test.mjs')) {
+  const r = await runTests();
+  console.log(`Wyniki testów: ${r.passed} passed, ${r.failed} failed`);
+  process.exit(r.failed ? 1 : 0);
+}

@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PoE2 Passive Skill Tree — Zhackowana Rozwałka w Wujasowie</title>
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'/%3E">
+</head>
+<body>
+<header class="bar">
+  <h1>PoE2 Passive Skill Tree</h1>
+  <span class="chip" id="status">Ładowanie…</span>
+  <div class="schema-warning" id="schema-warnings">
+    <div class="schema-warning-header" id="schema-warnings-header">
+      <strong>Ostrzeżenia schematu (adapter):</strong> <span id="warn-count">0</span>
+      <button id="btn-schema-details" class="schema-btn">Pokaż szczegóły</button>
+    </div>
+    <div id="schema-warnings-body" class="schema-warning-body" style="display:none;">
+      <span id="warn-text"></span>
+    </div>
+  </div>
+</header>
+
+<div class="shell">
+  <aside class="panel panel-left">
+    <h3>Wyszukiwarka</h3>
+    <div class="search-box">
+      <input type="search" id="search" placeholder="Szukaj węzła po nazwie lub statystykach…">
+      <button id="btn-search-clear" title="Wyczyść">✕</button>
+    </div>
+    <div id="results" class="results"></div>
+
+    <h3 class="mt">Nawigacja</h3>
+    <div class="toolbar">
+      <button id="btn-fit">Dopasuj widok</button>
+      <button id="btn-reset">Reset widoku</button>
+    </div>
+
+    <h3 class="mt">Alokacja</h3>
+    <p>Kliknij węzeł na drzewie, aby zaznaczyć/odznaczyć. Grubsze linie to ścieżki alokacji od startów klas.</p>
+    <div class="counter">
+      <span>Wybrane węzły:</span>
+      <strong id="selected-count">0</strong>
+    </div>
+    <div class="toolbar mt">
+      <button id="btn-export">Eksportuj wybrane (JSON)</button>
+      <button id="btn-import">Importuj wybrane (JSON)</button>
+      <button id="btn-clear">Wyczyść wybór</button>
+    </div>
+    <div class="hint" id="import-msg"></div>
+    <input type="file" id="file-import" accept=".json" style="display:none;">
+  </aside>
+
+  <main class="viewport">
+    <canvas id="tree-canvas"></canvas>
+  </main>
+
+  <aside class="panel panel-right">
+    <h3>Szczegóły węzła</h3>
+    <div id="details-empty" class="empty">Wskaż lub kliknij węzeł na drzewie.</div>
+    <div id="details" class="details" style="display:none;">
+      <div id="detail-content"></div>
+    </div>
+  </aside>
+</div>
+
+<script type="module" src="main.mjs"></script>
+</body>
+</html>

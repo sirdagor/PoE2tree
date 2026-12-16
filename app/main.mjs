@@ -11,6 +11,77 @@ let ui = {};
 
 const el = id => document.getElementById(id);
 
+const I18N = {
+  pl: {
+    zoomHint: 'Ctrl + Kółko myszy = Zoom',
+    zoomIn: 'Powiększ (+)', zoomOut: 'Pomniejsz (-)', center: 'Wyśrodkuj widok', fullscreen: 'Pełny ekran',
+    pasteBtn: 'Wklej kod', pastePrompt: 'Wklej kod buildu lub cały link (?b=...):', invalidCode: 'Nieprawidłowy kod lub link buildu.',
+    summaryTitle: 'Podsumowanie buildu', points: 'Punkty:', level: 'Poziom:', clear: 'Wyczyść',
+    copyLink: 'Kopiuj link', copyCode: 'Kopiuj kod', copiedLink: 'Skopiowano link!', copiedCode: 'Skopiowano kod!',
+    questPts: 'z zadań', noStats: 'Brak modyfikatorów liczbowych'
+  },
+  en: {
+    zoomHint: 'Ctrl + Scroll to Zoom',
+    zoomIn: 'Zoom In (+)', zoomOut: 'Zoom Out (-)', center: 'Center View', fullscreen: 'Fullscreen',
+    pasteBtn: 'Paste code', pastePrompt: 'Paste build code or full link (?b=...):', invalidCode: 'Invalid build code or link.',
+    summaryTitle: 'Build Summary', points: 'Points:', level: 'Level:', clear: 'Clear',
+    copyLink: 'Copy link', copyCode: 'Copy code', copiedLink: 'Link copied!', copiedCode: 'Code copied!',
+    questPts: 'from quests', noStats: 'No numeric modifiers'
+  },
+  de: {
+    zoomHint: 'Strg + Scrollen zum Zoomen',
+    zoomIn: 'Vergrößern (+)', zoomOut: 'Verkleinern (-)', center: 'Ansicht zentrieren', fullscreen: 'Vollbild',
+    pasteBtn: 'Code einfügen', pastePrompt: 'Build-Code oder Link (?b=...) einfügen:', invalidCode: 'Ungültiger Build-Code oder Link.',
+    summaryTitle: 'Build-Übersicht', points: 'Punkte:', level: 'Stufe:', clear: 'Leeren',
+    copyLink: 'Link kopieren', copyCode: 'Code kopieren', copiedLink: 'Link kopiert!', copiedCode: 'Code kopiert!',
+    questPts: 'aus Quests', noStats: 'Keine numerischen Modifikatoren'
+  },
+  fr: {
+    zoomHint: 'Ctrl + Molette pour zoomer',
+    zoomIn: 'Zoomer (+)', zoomOut: 'Dézoomer (-)', center: 'Centrer la vue', fullscreen: 'Plein écran',
+    pasteBtn: 'Coller le code', pastePrompt: 'Collez le code du build ou le lien (?b=...) :', invalidCode: 'Code ou lien de build invalide.',
+    summaryTitle: 'Résumé du build', points: 'Points :', level: 'Niveau :', clear: 'Effacer',
+    copyLink: 'Copier le lien', copyCode: 'Copier le code', copiedLink: 'Lien copié !', copiedCode: 'Code copié !',
+    questPts: 'des quêtes', noStats: 'Aucun modificateur numérique'
+  },
+  es: {
+    zoomHint: 'Ctrl + Rueda para hacer zoom',
+    zoomIn: 'Acercar (+)', zoomOut: 'Alejar (-)', center: 'Centrar vista', fullscreen: 'Pantalla completa',
+    pasteBtn: 'Pegar código', pastePrompt: 'Pega el código de la build o el enlace (?b=...):', invalidCode: 'Código o enlace de build no válido.',
+    summaryTitle: 'Resumen del build', points: 'Puntos:', level: 'Nivel:', clear: 'Limpiar',
+    copyLink: 'Copiar enlace', copyCode: 'Copiar código', copiedLink: '¡Enlace copiado!', copiedCode: '¡Código copiado!',
+    questPts: 'de misiones', noStats: 'Sin modificadores numéricos'
+  }
+};
+
+let currentLang = 'pl';
+const t = (key) => (I18N[currentLang] && I18N[currentLang][key]) || I18N.pl[key] || key;
+
+function setLanguage(lang) {
+  if (!I18N[lang]) lang = 'pl';
+  currentLang = lang;
+  document.documentElement.lang = lang;
+  try { localStorage.setItem('poe2_lang', lang); } catch {}
+  document.querySelectorAll('.lang-btn').forEach(b => b.classList.toggle('active', b.dataset.lang === lang));
+  if (el('zoom-hint')) el('zoom-hint').textContent = t('zoomHint');
+  if (el('btn-zoom-in')) el('btn-zoom-in').title = t('zoomIn');
+  if (el('btn-zoom-out')) el('btn-zoom-out').title = t('zoomOut');
+  if (el('btn-center')) el('btn-center').title = t('center');
+  if (el('btn-fullscreen')) el('btn-fullscreen').title = t('fullscreen');
+  if (el('hud-paste-btn')) el('hud-paste-btn').textContent = t('pasteBtn');
+  if (el('hud-clear-btn')) el('hud-clear-btn').textContent = t('clear');
+  if (el('hud-copy-link')) el('hud-copy-link').textContent = t('copyLink');
+  if (el('hud-copy-code')) el('hud-copy-code').textContent = t('copyCode');
+  const titleEl = document.querySelector('.hud-summary-title');
+  if (titleEl) titleEl.textContent = t('summaryTitle');
+  const metaSpans = document.querySelectorAll('.hud-summary-meta > span');
+  if (metaSpans.length >= 3) {
+    metaSpans[0].innerHTML = `${escapeHtml(t('points'))} <strong id="hud-points">${graph ? graph.selected.size : 0}</strong>`;
+    metaSpans[2].innerHTML = `${escapeHtml(t('level'))} <strong id="hud-level">1</strong>`;
+  }
+  if (graph) renderHudSummary();
+}
+
 async function loadSnapshot() {
   const status = el('status');
   try {
@@ -120,6 +191,20 @@ function initUI() {
   el('file-import').addEventListener('change', handleImport);
   el('btn-clear').addEventListener('click', clearSelection);
   el('hud-clear-btn').addEventListener('click', clearSelection);
+  el('hud-copy-link').addEventListener('click', () => copyText(getShareUrl(), el('hud-copy-link'), t('copiedLink')));
+  el('hud-copy-code').addEventListener('click', () => copyText(encodeBuild(renderer.activeClass || 'Monk', [...graph.selected]), el('hud-copy-code'), t('copiedCode')));
+  el('hud-paste-btn').addEventListener('click', async () => {
+    const input = window.prompt(t('pastePrompt'));
+    if (!input || !input.trim()) return;
+    const ok = await applyBuildCode(input.trim());
+    if (!ok) window.alert(t('invalidCode'));
+  });
+  document.querySelectorAll('.lang-btn').forEach(btn => {
+    btn.addEventListener('click', () => setLanguage(btn.dataset.lang));
+  });
+  let savedLang = 'pl';
+  try { savedLang = localStorage.getItem('poe2_lang') || 'pl'; } catch {}
+  setLanguage(savedLang);
 
   ui.search.addEventListener('input', e => {
     const q = e.target.value.trim();
@@ -134,11 +219,12 @@ function initUI() {
   });
 
   // Selektor klasy (panel boczny + HUD) - zmienia tło i punkt startowy.
-  const onClassChange = (className) => {
+  const onClassChange = async (className) => {
     if (!className) return;
     if (el('class-select')) el('class-select').value = className.toLowerCase();
     if (el('hud-class-select')) el('hud-class-select').value = className.charAt(0).toUpperCase() + className.slice(1).toLowerCase();
-    renderer.setBackgroundClass(className);
+    await renderer.setBackgroundClass(className);
+    syncBuildUrl();
   };
   el('class-select').addEventListener('change', e => onClassChange(e.target.value));
   el('hud-class-select').addEventListener('change', e => onClassChange(e.target.value));
@@ -236,11 +322,108 @@ function renderHudSummary() {
   }
   box.style.display = 'flex';
   el('hud-points').textContent = pts;
-  el('hud-level').textContent = pts <= 99 ? String(pts + 1) : `100 (+${pts - 99} z zadań)`;
+  el('hud-level').textContent = pts <= 99 ? String(pts + 1) : `100 (+${pts - 99} ${t('questPts')})`;
   const lines = aggregateStats([...graph.selected], graph);
   el('hud-stats-list').innerHTML = lines.length
     ? lines.map(l => `<li>${l}</li>`).join('')
-    : '<li style="color:#94a3b8">Brak modyfikatorów liczbowych</li>';
+    : `<li style="color:#94a3b8">${escapeHtml(t('noStats'))}</li>`;
+}
+
+function encodeBuild(className, keys) {
+  const cls = (className || 'Monk').trim();
+  const encodedKeys = keys.map(k => (/^\d+$/.test(k) ? Number(k).toString(36) : '_' + encodeURIComponent(k)));
+  const raw = [cls, ...encodedKeys].join('.');
+  return btoa(raw).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function decodeBuild(input) {
+  let code = String(input || '').trim();
+  if (!code) return null;
+  const match = code.match(/[?&#]b=([^&#\s]+)/) || code.match(/^b=([^&#\s]+)/);
+  if (match) code = decodeURIComponent(match[1]);
+  const b64 = code.replace(/-/g, '+').replace(/_/g, '/');
+  const padded = b64 + '==='.slice((b64.length + 3) % 4);
+  const raw = atob(padded);
+  const parts = raw.split('.');
+  if (!parts.length || !parts[0]) return null;
+  const className = parts[0];
+  const keys = parts.slice(1).filter(Boolean).map(p => (
+    p.startsWith('_') ? decodeURIComponent(p.slice(1)) : String(parseInt(p, 36))
+  ));
+  return { className, keys };
+}
+
+function getShareUrl() {
+  const code = encodeBuild(renderer.activeClass || 'Monk', [...graph.selected]);
+  try {
+    const url = new URL(window.location.href);
+    if (graph.selected.size > 0) url.searchParams.set('b', code);
+    else url.searchParams.delete('b');
+    return url.toString();
+  } catch {
+    return `${window.location.pathname}?b=${code}`;
+  }
+}
+
+function syncBuildUrl() {
+  try {
+    const url = new URL(window.location.href);
+    if (graph.selected.size > 0) {
+      url.searchParams.set('b', encodeBuild(renderer.activeClass || 'Monk', [...graph.selected]));
+    } else {
+      url.searchParams.delete('b');
+    }
+    window.history.replaceState(null, '', url.toString());
+  } catch {
+    // Ignoruj w środowiskach ograniczających replaceState.
+  }
+}
+
+async function applyBuildCode(input) {
+  let parsed;
+  try {
+    parsed = decodeBuild(input);
+  } catch {
+    return false;
+  }
+  if (!parsed) return false;
+  if (parsed.className) {
+    if (el('class-select')) el('class-select').value = parsed.className.toLowerCase();
+    if (el('hud-class-select')) el('hud-class-select').value = parsed.className.charAt(0).toUpperCase() + parsed.className.slice(1).toLowerCase();
+    await renderer.setBackgroundClass(parsed.className);
+  }
+  graph.clearSelection();
+  for (const k of parsed.keys) {
+    if (graph.getNode(k)) graph.selected.add(k);
+  }
+  graph.selectionChanged();
+  renderSelection();
+  return true;
+}
+
+async function copyText(text, btn, feedback) {
+  const orig = btn.textContent;
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+    } else {
+      throw new Error('no clipboard API');
+    }
+  } catch {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.cssText = 'position:fixed;opacity:0;';
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand?.('copy');
+    ta.remove();
+    if (!ok) {
+      window.prompt('Skopiuj ręcznie:', text);
+      return;
+    }
+  }
+  btn.textContent = feedback;
+  setTimeout(() => { btn.textContent = orig; }, 1800);
 }
 
 function renderSelection() {
@@ -248,6 +431,7 @@ function renderSelection() {
   renderer.selectedKeys = new Set(graph.selected);
   renderer.draw();
   renderHudSummary();
+  syncBuildUrl();
   if (graph.selected.size) {
     renderSelectionSummary();
   } else {
@@ -444,8 +628,15 @@ async function main() {
     renderer.draw();
   });
 
-  window.__poe = { graph, renderer };
+  window.__poe = { graph, renderer, encodeBuild, decodeBuild };
   initUI();
+
+  const urlParams = new URLSearchParams(window.location.search);
+  const hashCode = window.location.hash.match(/b=([^&]+)/)?.[1];
+  const initialBuild = urlParams.get('b') || (hashCode ? decodeURIComponent(hashCode) : '');
+  if (initialBuild) {
+    await applyBuildCode(initialBuild);
+  }
 
   const origDraw = renderer.draw.bind(renderer);
   let lastHover = null;

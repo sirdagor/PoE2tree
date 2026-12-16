@@ -1,12 +1,13 @@
-// Renderer Canvas — czyste renderowanie bez sprite'ów, wyłącznie na podstawie data.json.
-// Węzły, ramki, łuki, etykiety i tło rysowane są geometrycznie na canvasie.
+// Renderer Canvas — prawdziwe sprite'y z assetów + czyste renderowanie geometryczne.
+// Węzły, ramki, łuki, etykiety i tło rysowane są na canvasie.
 //
 // Architektura:
 //   - Węzły mają STAŁY rozmiar na ekranie (piksele), niezależnie od zoomu canvasa.
 //   - Pozycje węzłów są w jednostkach świata (z data.json), transformowane przez
 //     canvas translate/scale.
-//   - Krawędzie: proste linie lub łuki kołowe (dla tej samej orbity/grupy).
+//   - Krawędzie: proste linie od krawędzi węzła A do krawędzi węzła B.
 //   - Tło: ciemne z siatką i pierścieniami orbit rysowanymi czysto na canvasie.
+//   - Sprite'y: ikony z skills.webp, ramki z frame.webp, linie z line.webp.
 
 const CULL_PAD = 120; // margines culling w jednostkach świata
 
@@ -18,18 +19,17 @@ const EDGE_COLOR_HOVER = '#ffffff';
 const ORBIT_COLOR = 'rgba(148, 163, 184, 0.08)';
 
 // Rozmiary węzłów w PIKSELACH EKRANU (stałe, niezależnie od zoomu).
-// Hierarchia: normal < notable/mastery/jewel < keystone > ascendancyStart > classStart.
 const NODE_RADIUS_PX = {
-  normal: 4,
-  notable: 8,
-  keystone: 13,
-  mastery: 8,
-  jewel: 8,
-  ascendancyStart: 7,
-  classStart: 4
+  normal: 8,
+  notable: 14,
+  keystone: 20,
+  mastery: 14,
+  jewel: 14,
+  ascendancyStart: 10,
+  classStart: 8
 };
 
-// Kolory wypełnienia i obramowania per typ węzła.
+// Kolory wypełnienia i obramowania per typ węzła (fallback gdy brak sprite'ów).
 const NODE_STYLE = {
   normal: { fill: '#0f172a', stroke: '#64748b', glow: 'rgba(148, 163, 184, 0.10)' },
   notable: { fill: '#1e293b', stroke: '#94a3b8', glow: 'rgba(148, 163, 184, 0.25)' },
@@ -50,6 +50,48 @@ const STATE_STYLE = {
 // Grid: co ile jednostek świata rysować linię siatki.
 const GRID_STEP = 2000;
 
+// Mapowanie typu węzła na klucz ramki w frame.json.
+const FRAME_KEY_MAP = {
+  normal: 'frame:PSSkillFrame',
+  notable: 'frame:NotableFrameUnallocated',
+  keystone: 'frame:KeystoneFrameUnallocated',
+  mastery: 'frame:PSSkillFrame',
+  jewel: 'frame:JewelFrameUnallocated',
+  ascendancyStart: 'frame:AscendancyFrameNormalUnallocated',
+  classStart: 'frame:PSSkillFrame'
+};
+
+// Ikona z skills.json: prefix + node.icon.
+function iconKeyFor(node) {
+  const isNotableOrKeystone = node.type === 'notable' || node.type === 'keystone';
+  const prefix = isNotableOrKeystone ? 'notableActive:' : 'normalActive:';
+  return prefix + (node.icon || '');
+}
+
+// Promień ikony wewnątrz ramki (ułamek FRAME_RADIUS_PX).
+const ICON_RADIUS_FACTOR = {
+  normal: 0.55,
+  notable: 0.50,
+  keystone: 0.45,
+  mastery: 0.50,
+  jewel: 0.50,
+  ascendancyStart: 0.60,
+  classStart: 0.55
+};
+
+// Orbit index -> klucz w line.json.
+const ORBIT_FRAME_KEYS = {
+  0: 'line:Orbit1Normal',
+  1: 'line:Orbit2Normal',
+  2: 'line:Orbit3Normal',
+  3: 'line:Orbit4Normal',
+  4: 'line:Orbit5Normal',
+  5: 'line:Orbit6Normal',
+  6: 'line:Orbit7Normal',
+  7: 'line:Orbit8Normal',
+  8: 'line:Orbit9Normal'
+};
+
 export class Renderer {
   constructor(canvas, graph) {
     this.canvas = canvas;
@@ -69,6 +111,16 @@ export class Renderer {
     this._lastHoverTime = 0;
     this.onHoverChange = null;
 
+    // Zasoby graficzne.
+      this.images = {};      // nazwa pliku -> HTMLImageElement
+      this.skillFrames = {}; // klucz skills.json -> {x,y,w,h}
+      this.frameFrames = {}; // klucz frame.json -> {x,y,w,h}
+      this.lineFrames = {};  // klucz line.json -> {x,y,w,h}
+      this.backgroundImg = null; // aktualne tło klasy
+      this.backgroundClass = null; // nazwa klasy (np. 'duelist')
+      this.backgroundOffscreen = null; // offscreen canvas dla tła
+      this._lastDrawTime = 0;
+
     this._rafId = null;
     this._dirty = true;
 
@@ -76,6 +128,54 @@ export class Renderer {
     window.addEventListener('mousemove', this.onMouseMove.bind(this));
     window.addEventListener('mouseup', this.onMouseUp.bind(this));
     this.canvas.addEventListener('wheel', this.onWheel.bind(this), { passive: false });
+  }
+
+  // ---- ładowanie zasobów ---------------------------------------------------
+  setAssets(assets) {
+    this.images = assets;
+    this._dirty = true;
+    this.requestDraw();
+  }
+
+  setSpriteData(skillsData, frameData, lineData) {
+    this.skillFrames = skillsData || {};
+    this.frameFrames = frameData || {};
+    this.lineFrames = lineData || {};
+    this._dirty = true;
+    this.requestDraw();
+  }
+
+  setBackgroundClass(className) {
+    if (this.backgroundClass === className) return;
+    this.backgroundClass = className;
+    this.backgroundImg = null;
+    this.backgroundOffscreen = null;
+    if (!className) {
+      this._dirty = true;
+      this.requestDraw();
+      return;
+    }
+    const img = new Image();
+    img.src = `../assets/background-${className}.webp`;
+    img.onload = () => {
+      this.backgroundImg = img;
+      // Stwórz offscreen canvas z tłem klasy.
+      const os = document.createElement('canvas');
+      os.width = img.naturalWidth;
+      os.height = img.naturalHeight;
+      const osCtx = os.getContext('2d');
+      osCtx.drawImage(img, 0, 0);
+      this.backgroundOffscreen = os;
+      this._dirty = true;
+      this.requestDraw();
+    };
+    img.onerror = () => {
+      console.warn(`Nie można załadować tła klasy: background-${className}.webp`);
+      this.backgroundImg = null;
+      this.backgroundOffscreen = null;
+      this._dirty = true;
+      this.requestDraw();
+    };
   }
 
   // ---- transformacja -------------------------------------------------------
@@ -131,12 +231,23 @@ export class Renderer {
   requestDraw() {
     this._dirty = true;
     if (this._rafId === null) {
+      const now = performance.now();
+      const elapsed = now - this._lastDrawTime;
+      // Maksymalnie ~30 FPS (33ms) gdy nie ma aktywnego przeciągania.
+      if (elapsed < 33 && !this.isDragging) {
+        this._rafId = setTimeout(() => {
+          this._rafId = null;
+          this._drawImpl();
+          this._lastDrawTime = performance.now();
+          this._dirty = false;
+        }, 33 - elapsed);
+        return;
+      }
       this._rafId = requestAnimationFrame(() => {
         this._rafId = null;
-        if (this._dirty) {
-          this._drawImpl();
-          this._dirty = false;
-        }
+        this._drawImpl();
+        this._lastDrawTime = performance.now();
+        this._dirty = false;
       });
     }
   }
@@ -190,10 +301,10 @@ export class Renderer {
     const prev = this.hoveredKey;
     this.hoveredKey = this.hitTest(clickX, clickY);
     this.graph.setHover(this.hoveredKey);
-    if (this.hoveredKey !== prev && this.onHoverChange) {
-      this.onHoverChange(this.hoveredKey, clickX, clickY);
+    if (this.hoveredKey !== prev) {
+      if (this.onHoverChange) this.onHoverChange(this.hoveredKey, clickX, clickY);
+      this.requestDraw();
     }
-    this.requestDraw();
   }
 
   onMouseUp(e) {
@@ -263,6 +374,7 @@ export class Renderer {
     c.scale(this.scale, this.scale);
 
     this.drawBackground(c);
+    this.drawOrbits(c);
     this.drawEdges(c);
     this.drawNodes(c);
 
@@ -271,8 +383,26 @@ export class Renderer {
   }
 
   drawBackground(c) {
-    // Ciemne tło z subtelną siatką w world units.
     const vw = this.viewportWorld();
+
+    // Jeśli jest załadowane tło klasy, rysuj je jako tło canvasa (z offscreen cache).
+    if (this.backgroundOffscreen) {
+      c.save();
+      c.drawImage(
+        this.backgroundOffscreen,
+        vw.l, vw.t,
+        vw.r - vw.l, vw.b - vw.t
+      );
+      c.restore();
+    } else {
+      // Domyślne ciemne tło.
+      c.save();
+      c.fillStyle = BG_COLOR;
+      c.fillRect(0, 0, vw.r - vw.l, vw.b - vw.t);
+      c.restore();
+    }
+
+    // Subtelna siatka na wierzchu tła.
     c.save();
     c.strokeStyle = GRID_COLOR;
     c.lineWidth = 1 / this.scale;
@@ -299,23 +429,60 @@ export class Renderer {
   }
 
   // Pierścienie orbit — czyste koła na canvasie wokół centroidu grupy.
-  // Promień węzła w world space (zależny od typu i skali canvasa).
-  nodeWorldRadius(node) {
-    const type = node.type || 'normal';
-    const rPx = NODE_RADIUS_PX[type] || NODE_RADIUS_PX.normal;
-    return rPx / this.scale;
+  drawOrbits(c) {
+    const groups = this.graph.snapshot.groups || {};
+    const lineImg = this.images.line;
+    const vw = this.viewportWorld();
+
+    for (const groupId of Object.keys(groups)) {
+      const g = groups[groupId];
+      if (!g || g.x == null || g.y == null) continue;
+      if (g.x < vw.l - 10000 || g.x > vw.r + 10000 ||
+          g.y < vw.t - 10000 || g.y > vw.b + 10000) continue;
+
+      const orbits = g.orbits || [];
+      if (!orbits.length) continue;
+
+      const groupNodes = (g.nodes || []).map(k => this.graph.nodes[k]).filter(Boolean);
+      if (!groupNodes.length) continue;
+
+      let maxR = 0;
+      for (const n of groupNodes) {
+        const d = Math.hypot(n.x - g.x, n.y - g.y);
+        if (d > maxR) maxR = d;
+      }
+      if (maxR <= 0) continue;
+
+      c.save();
+      c.strokeStyle = ORBIT_COLOR;
+      c.lineWidth = 1.5 / this.scale;
+      c.globalAlpha = 0.6;
+      c.beginPath();
+      c.arc(g.x, g.y, maxR * 1.05, 0, Math.PI * 2);
+      c.stroke();
+      c.restore();
+    }
   }
 
   drawEdges(c) {
     const activeEdges = this.graph.allocationEdgeSet();
     const selected = this.graph.selected;
     const vw = this.viewportWorld();
+    const lineImg = this.images.line;
+    const lineNormal = this.lineFrames['line:LineConnectorNormal'];
+    const lineActive = this.lineFrames['line:LineConnectorActive'];
+    const lineIntermediate = this.lineFrames['line:LineConnectorIntermediate'];
+
+    // Grupuj krawędzie po typie dla batchowania.
+    const normalEdges = [];
+    const activeEdgesList = [];
+    const hoveredEdges = [];
+    const spriteEdges = [];
 
     for (const e of this.graph.edges) {
       const a = this.graph.nodes[e.from];
       const b = this.graph.nodes[e.to];
       if (!a || !b) continue;
-      // Pomiń krawędzie z/do węzłów syntetycznych (bez rzeczywistych współrzędnych, np. root)
       if (a._synthetic || b._synthetic) continue;
       if ((a.x < vw.l && b.x < vw.l) || (a.x > vw.r && b.x > vw.r) ||
           (a.y < vw.t && b.y < vw.t) || (a.y > vw.b && b.y > vw.b)) continue;
@@ -325,33 +492,99 @@ export class Renderer {
         (selected.has(e.from) && selected.has(e.to));
       const hovered = this.hoveredKey === e.from || this.hoveredKey === e.to;
 
-      // Oblicz punkty na krawędziach węzłów (nie w centrach), żeby linie "trafiały" w węzły.
-      const ra = this.nodeWorldRadius(a);
-      const rb = this.nodeWorldRadius(b);
+      // Oblicz punkty na krawędziach węzłów.
       const dx = b.x - a.x;
       const dy = b.y - a.y;
       const dist = Math.hypot(dx, dy);
-      let sx = a.x, sy = a.y, ex = b.x, ey = b.y;
-      if (dist > 0) {
-        const ux = dx / dist;
-        const uy = dy / dist;
-        sx = a.x + ux * ra;
-        sy = a.y + uy * ra;
-        ex = b.x - ux * rb;
-        ey = b.y - uy * rb;
-      }
+      if (dist <= 0) continue;
+      const ra = this.nodeWorldRadius(a);
+      const rb = this.nodeWorldRadius(b);
+      const sx = a.x + (dx / dist) * ra;
+      const sy = a.y + (dy / dist) * ra;
+      const ex = b.x - (dx / dist) * rb;
+      const ey = b.y - (dy / dist) * rb;
+      const lineDist = Math.hypot(ex - sx, ey - sy);
 
+      const entry = { sx, sy, ex, ey, lineDist, angle: Math.atan2(dy, dx) };
+
+      if (active && lineActive) {
+        spriteEdges.push({ ...entry, frame: lineActive });
+      } else if (hovered && lineActive) {
+        spriteEdges.push({ ...entry, frame: lineActive });
+      } else if (!active && !hovered && lineIntermediate) {
+        spriteEdges.push({ ...entry, frame: lineIntermediate });
+      } else {
+        // Prosta linia - batchuj po typie.
+        if (active) activeEdgesList.push(entry);
+        else if (hovered) hoveredEdges.push(entry);
+        else normalEdges.push(entry);
+      }
+    }
+
+    // Rysuj proste linie batchowo (jedna ścieżka per typ).
+    c.lineCap = 'round';
+
+    if (normalEdges.length > 0) {
       c.beginPath();
-      c.moveTo(sx, sy);
-      c.lineTo(ex, ey);
-      c.strokeStyle = active ? EDGE_COLOR_ACTIVE : (hovered ? EDGE_COLOR_HOVER : EDGE_COLOR_NORMAL);
-      c.lineWidth = active ? 3 / this.scale : (hovered ? 2 / this.scale : 1.5 / this.scale);
-      c.lineCap = 'round';
+      c.strokeStyle = EDGE_COLOR_NORMAL;
+      c.lineWidth = 1.5 / this.scale;
+      for (const e of normalEdges) {
+        c.moveTo(e.sx, e.sy);
+        c.lineTo(e.ex, e.ey);
+      }
       c.stroke();
+    }
+
+    if (hoveredEdges.length > 0) {
+      c.beginPath();
+      c.strokeStyle = EDGE_COLOR_HOVER;
+      c.lineWidth = 2 / this.scale;
+      for (const e of hoveredEdges) {
+        c.moveTo(e.sx, e.sy);
+        c.lineTo(e.ex, e.ey);
+      }
+      c.stroke();
+    }
+
+    if (activeEdgesList.length > 0) {
+      c.beginPath();
+      c.strokeStyle = EDGE_COLOR_ACTIVE;
+      c.lineWidth = 3 / this.scale;
+      for (const e of activeEdgesList) {
+        c.moveTo(e.sx, e.sy);
+        c.lineTo(e.ex, e.ey);
+      }
+      c.stroke();
+    }
+
+    // Rysuj sprite'owe linie (potrzebują obrotu, więc osobno).
+    if (lineImg) {
+      for (const e of spriteEdges) {
+        c.save();
+        c.translate(e.sx, e.sy);
+        c.rotate(e.angle);
+        const fw = e.frame.w;
+        const fh = e.frame.h;
+        const drawW = e.lineDist;
+        const drawH = (fh / 51) * (2 * (NODE_RADIUS_PX.normal || 8)) / this.scale;
+        c.drawImage(
+          lineImg,
+          e.frame.x, e.frame.y, fw, fh,
+          0, -drawH / 2, drawW, drawH
+        );
+        c.restore();
+      }
     }
   }
 
-  // Zwraca styl węzła per typ + stan alokacji.
+  // Promień węzła w world space.
+  nodeWorldRadius(node) {
+    const type = node.type || 'normal';
+    const rPx = NODE_RADIUS_PX[type] || NODE_RADIUS_PX.normal;
+    return rPx / this.scale;
+  }
+
+  // Zwraca styl węzła per typ + stan alokacji (fallback gdy brak sprite'ów).
   nodeStyle(node, state) {
     const type = node.type || 'normal';
     const base = NODE_STYLE[type] || NODE_STYLE.normal;
@@ -372,13 +605,13 @@ export class Renderer {
     const hovered = node.key === this.hoveredKey;
     const focused = node.key === this.focusedKey;
 
-    // W world space promień zależy od skali canvasa.
+    // W world space promień zależy od skali canvasa (dla fallbacks i kolizji).
     const rWorld = rPx / this.scale;
     const outerRWorld = (rPx + 6) / this.scale;
 
     const style = this.nodeStyle(node, state);
 
-    // Poświata pod węzłem (bardziej wyrazista dla keystone/notable).
+    // Poświata pod węzłem.
     const glowSize = type === 'keystone' ? 1.5 : (type === 'notable' ? 1.2 : 1.0);
     if (hovered || focused || allocated) {
       c.beginPath();
@@ -387,82 +620,95 @@ export class Renderer {
       c.fill();
     }
 
-    // Wypełnienie węzła.
+    // Ramka węzła z frame.webp – stały rozmiar EKRANOWY (nie world units).
+    const frameKey = FRAME_KEY_MAP[type];
+    const frame = this.frameFrames[frameKey];
+    const img = this.images.frame;
+    if (img && frame) {
+      const fw = frame.w;
+      const fh = frame.h;
+      const MAX_SRC = 200;
+      if (fw > 0 && fh > 0 && fw <= MAX_SRC && fh <= MAX_SRC &&
+          Number.isFinite(fw) && Number.isFinite(fh)) {
+        // Stały rozmiar ekranowy: 2*rPx pikseli, przeliczone na world units.
+        const drawW = (2 * rPx) / this.scale * (fw / 51);
+        const drawH = (2 * rPx) / this.scale * (fh / 51);
+        const MAX_DEST = 200;
+        if (drawW <= MAX_DEST && drawH <= MAX_DEST &&
+            Number.isFinite(drawW) && Number.isFinite(drawH)) {
+          c.drawImage(
+            img,
+            frame.x, frame.y, fw, fh,
+            node.x - drawW / 2, node.y - drawH / 2, drawW, drawH
+          );
+        } else {
+          this.drawFallbackNode(c, node, rWorld, allocated, canAlloc, style);
+        }
+      } else {
+        this.drawFallbackNode(c, node, rWorld, allocated, canAlloc, style);
+      }
+    } else {
+      this.drawFallbackNode(c, node, rWorld, allocated, canAlloc, style);
+    }
+
+    // Ikona węzła ze skills.webp – stały rozmiar ekranowy.
+    const skill = this.getSkillFrame(node);
+    const skillImg = this.images.skills;
+    if (skillImg && skill) {
+      const iconW = skill.w;
+      const iconH = skill.h;
+      const MAX_ICON_SRC = 100;
+      if (iconW > 0 && iconH > 0 && iconW <= MAX_ICON_SRC && iconH <= MAX_ICON_SRC &&
+          Number.isFinite(iconW) && Number.isFinite(iconH)) {
+        const iconFactor = ICON_RADIUS_FACTOR[type] || ICON_RADIUS_FACTOR.normal;
+        const iconDrawW = (2 * rPx * iconFactor) / this.scale * (iconW / 34);
+        const iconDrawH = (2 * rPx * iconFactor) / this.scale * (iconH / 34);
+        const MAX_ICON_DEST = 100;
+        if (iconDrawW <= MAX_ICON_DEST && iconDrawH <= MAX_ICON_DEST &&
+            Number.isFinite(iconDrawW) && Number.isFinite(iconDrawH)) {
+          c.drawImage(
+            skillImg,
+            skill.x, skill.y, iconW, iconH,
+            node.x - iconDrawW / 2, node.y - iconDrawH / 2, iconDrawW, iconDrawH
+          );
+        }
+      }
+    }
+
+    // Gniazdo klejnotu (dodatkowy krzyż) dla niewykorzystanych jewel socket.
+    if (node.flags.jewel && !allocated) {
+      c.strokeStyle = '#fbbf24';
+      c.lineWidth = 1.5 / this.scale;
+      c.beginPath();
+      c.moveTo(node.x - rWorld * 0.45, node.y);
+      c.lineTo(node.x + rWorld * 0.45, node.y);
+      c.moveTo(node.x, node.y - rWorld * 0.45);
+      c.lineTo(node.x, node.y + rWorld * 0.45);
+      c.stroke();
+    }
+  }
+
+  getSkillFrame(node) {
+    const key = iconKeyFor(node);
+    return this.skillFrames[key] || null;
+  }
+
+  drawFallbackNode(c, node, rWorld, allocated, canAlloc, style) {
     c.beginPath();
     c.arc(node.x, node.y, rWorld, 0, Math.PI * 2);
     c.fillStyle = allocated ? '#1e293b' : style.fill;
     c.fill();
-
-    // Obramowanie.
     c.beginPath();
     c.arc(node.x, node.y, rWorld, 0, Math.PI * 2);
     c.strokeStyle = style.stroke;
     c.lineWidth = (1.5 * style.strokeMod) / this.scale;
     c.stroke();
-
-    // Specjalne znaczniki per typ (w pikselach ekranu).
-    c.save();
-    c.translate(node.x, node.y);
-    c.scale(1 / this.scale, 1 / this.scale);
-
-    if (type === 'keystone') {
-      // Krzyż w środku keystone.
-      c.strokeStyle = '#ffffff';
-      c.lineWidth = 2;
-      c.lineCap = 'round';
-      const k = rPx * 0.55;
-      c.beginPath();
-      c.moveTo(-k, 0);
-      c.lineTo(k, 0);
-      c.moveTo(0, -k);
-      c.lineTo(0, k);
-      c.stroke();
-    } else if (type === 'notable' || type === 'mastery') {
-      // Mała kropka w środku.
-      c.fillStyle = '#ffffff';
-      c.beginPath();
-      c.arc(0, 0, rPx * 0.25, 0, Math.PI * 2);
-      c.fill();
-    } else if (type === 'jewel') {
-      // Krzyż dla gniazda klejnotu.
-      c.strokeStyle = '#fbbf24';
-      c.lineWidth = 1.5;
-      const j = rPx * 0.45;
-      c.beginPath();
-      c.moveTo(-j, 0);
-      c.lineTo(j, 0);
-      c.moveTo(0, -j);
-      c.lineTo(0, j);
-      c.stroke();
-    } else if (type === 'ascendancyStart') {
-      // Mała gwiazda (pięcioramienna).
-      c.strokeStyle = '#d946ef';
-      c.lineWidth = 1.5;
-      const s = rPx * 0.5;
-      c.beginPath();
-      for (let i = 0; i < 5; i++) {
-        const a1 = (i * 2 * Math.PI) / 5 - Math.PI / 2;
-        const a2 = ((i + 1) * 2 * Math.PI) / 5 - Math.PI / 2;
-        c.moveTo(Math.cos(a1) * s, Math.sin(a1) * s);
-        c.lineTo(Math.cos(a2) * s, Math.sin(a2) * s);
-      }
-      c.stroke();
-    } else if (type === 'classStart') {
-      // Kwadrat w środku.
-      c.strokeStyle = '#64748b';
-      c.lineWidth = 1.5;
-      const q = rPx * 0.4;
-      c.strokeRect(-q, -q, q * 2, q * 2);
-    }
-
-    c.restore();
   }
 
   drawNodes(c) {
     const selected = this.graph.selected;
     const vw = this.viewportWorld();
     for (const node of Object.values(this.graph.nodes)) {
-      // Pomiń węzły syntetyczne (bez rzeczywistych współrzędnych w data.json, np. root)
       if (node._synthetic) continue;
       if (node.x < vw.l || node.x > vw.r || node.y < vw.t || node.y > vw.b) continue;
       const state = selected.has(node.key) ? 'allocated'
@@ -473,7 +719,6 @@ export class Renderer {
 
   drawLabels() {
     const c = this.ctx;
-    // Stały rozmiar fontu w PIKSELACH EKRANU.
     c.font = 'bold 11px sans-serif';
     c.textAlign = 'center';
     c.textBaseline = 'top';

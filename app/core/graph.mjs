@@ -27,6 +27,8 @@ export class SkillGraph {
     this.selected = new Set();   // klucze wybranych/przydzielonych węzłów
     this.hovered = null;         // klucz pod myszką
     this.focused = null;         // klucz z wyników wyszukiwania
+    this._startKeys = Object.keys(this.nodes).filter(k => this.nodes[k].group === 0 || this.nodes[k].type === 'classStart');
+    this._startKeySet = new Set(this._startKeys);
   }
 
   getNode(key) {
@@ -46,7 +48,7 @@ export class SkillGraph {
 
   /** Klasy startowe: węzły z group === 0 lub type === 'classStart'. */
   startKeys() {
-    return this.nodeKeys().filter(k => this.nodes[k].group === 0 || this.nodes[k].type === 'classStart');
+    return this._startKeys;
   }
 
   /** Węzły typu jubileuszowego gniazda (jewel socket). */
@@ -154,7 +156,7 @@ export class SkillGraph {
   /** Czy węzeł można obecnie przydzielić (sąsiaduje z wybranym lub jest startowy). */
   canAllocate(key) {
     if (this.selected.has(key)) return false;
-    if (this.startKeys().includes(key)) return true;
+    if (this._startKeySet.has(key)) return true;
     for (const s of this.selected) {
       if (this.adjacency.get(s)?.has(key)) return true;
     }

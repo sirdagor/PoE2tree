@@ -166,6 +166,107 @@ export function normalize(raw, options = {}) {
     }
   }
 
+  // Węzły mastery (isMastery) często nie mają pola connections w data.json — są węzłami grupowymi.
+  // Aby nie były całkowicie izolowane, łączymy każdy mastery z najbliższymi węzłami w tej samej grupie
+  // w promieniu 1000 jednostek świata (typowa odległość w konstelacji mastery to 80-800).
+  const MASTERY_PROXIMITY_RADIUS = 1000;
+  const MAX_MASTERY_EDGES = 3;
+  const masteryNodes = Object.values(nodes).filter(
+    n => n.flags.mastery && (!n.connections || n.connections.length === 0) && !n._synthetic
+  );
+  for (const m of masteryNodes) {
+    // Najpierw spróbuj węzły z tej samej grupy
+    const groupNodes = Object.values(nodes).filter(
+      n => n.group === m.group && n.key !== m.key && !n._synthetic
+    );
+    let candidates = groupNodes.slice();
+    // Jeśli grupa jest singletonem (tylko mastery), szukaj najbliższych węzłów niezależnie od grupy
+    if (candidates.length === 0) {
+      candidates = Object.values(nodes).filter(
+        n => n.key !== m.key && !n._synthetic
+      );
+    }
+    // Sortuj po odległości od mastery
+    candidates.sort((a, b) => {
+      const da = Math.hypot(m.x - a.x, m.y - a.y);
+      const db = Math.hypot(m.x - b.x, m.y - b.y);
+      return da - db;
+    });
+    let added = 0;
+    for (const n of candidates) {
+      if (added >= MAX_MASTERY_EDGES) break;
+      const d = Math.hypot(m.x - n.x, m.y - n.y);
+      if (d <= MASTERY_PROXIMITY_RADIUS) {
+        edges.push({ from: m.key, to: n.key, orbit: 0, orbitX: 0, orbitY: 0, synthetic: true });
+        added++;
+      }
+    }
+  }
+
+  // Węzły notable (isNotable) często nie mają pola connections — łączą je z najbliższymi węzłami w grupie.
+  const NOTABLE_PROXIMITY_RADIUS = 1000;
+  const MAX_NOTABLE_EDGES = 2;
+  const notableNodes = Object.values(nodes).filter(
+    n => n.flags.notable && (!n.connections || n.connections.length === 0) && !n._synthetic && !n.flags.mastery
+  );
+  for (const n of notableNodes) {
+    const groupNodes = Object.values(nodes).filter(
+      m => m.group === n.group && m.key !== n.key && !m._synthetic
+    );
+    let candidates = groupNodes.slice();
+    if (candidates.length === 0) {
+      candidates = Object.values(nodes).filter(
+        m => m.key !== n.key && !m._synthetic
+      );
+    }
+    candidates.sort((a, b) => {
+      const da = Math.hypot(n.x - a.x, n.y - a.y);
+      const db = Math.hypot(n.x - b.x, n.y - b.y);
+      return da - db;
+    });
+    let added = 0;
+    for (const m of candidates) {
+      if (added >= MAX_NOTABLE_EDGES) break;
+      const d = Math.hypot(n.x - m.x, n.y - m.y);
+      if (d <= NOTABLE_PROXIMITY_RADIUS) {
+        edges.push({ from: n.key, to: m.key, orbit: 0, orbitX: 0, orbitY: 0, synthetic: true });
+        added++;
+      }
+    }
+  }
+
+  // Węzły startowe klasy (class start) nie mają connections w data.json — łączą je z najbliższymi węzłami.
+  const CLASS_START_PROXIMITY_RADIUS = 1500;
+  const MAX_CLASS_START_EDGES = 3;
+  const classStartNodes = Object.values(nodes).filter(
+    n => (n.group === 0 || n.type === 'classStart') && (!n.connections || n.connections.length === 0) && !n._synthetic
+  );
+  for (const n of classStartNodes) {
+    const groupNodes = Object.values(nodes).filter(
+      m => m.group === n.group && m.key !== n.key && !m._synthetic
+    );
+    let candidates = groupNodes.slice();
+    if (candidates.length === 0) {
+      candidates = Object.values(nodes).filter(
+        m => m.key !== n.key && !m._synthetic
+      );
+    }
+    candidates.sort((a, b) => {
+      const da = Math.hypot(n.x - a.x, n.y - a.y);
+      const db = Math.hypot(n.x - b.x, n.y - b.y);
+      return da - db;
+    });
+    let added = 0;
+    for (const m of candidates) {
+      if (added >= MAX_CLASS_START_EDGES) break;
+      const d = Math.hypot(n.x - m.x, n.y - m.y);
+      if (d <= CLASS_START_PROXIMITY_RADIUS) {
+        edges.push({ from: n.key, to: m.key, orbit: 0, orbitX: 0, orbitY: 0, synthetic: true });
+        added++;
+      }
+    }
+  }
+
   warnings.push(...edgeWarnings);
 
   // Klasy, grupy, sloty jewel, granice

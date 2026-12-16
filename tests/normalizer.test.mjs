@@ -116,7 +116,7 @@ async function testReal() {
     const raw = JSON.parse(fs.readFileSync(new URL('../data/data.json', import.meta.url), 'utf8'));
     const real = normalize(raw);
     assert(real.nodeCount === 5593, 'rzeczywisty data.json: 5593 węzłów');
-    assert(real.edgeCount === 2227, 'rzeczywisty data.json: 2227 krawędzi (tylko connections)');
+    assert(real.edgeCount === 5634, 'rzeczywisty data.json: 5634 krawędzi (connections + mastery proximity + notable proximity + class start proximity)');
     assert(Array.isArray(real.meta.warnings), 'rzeczywisty data.json: lista ostrzeżeń');
     assert(real.meta.warningCount === 0, 'rzeczywisty data.json: zero ostrzeżeń (out/connections rozbieżność usunięta jako fałszywy alarm)');
     assert(real.bounds.min_x < real.bounds.max_x, 'granice drzewa wyliczone');
@@ -126,10 +126,75 @@ async function testReal() {
   }
 }
 
+// 9. Węzły mastery mają połączenia (proximity edges dla węzłów bez connections)
+async function testMasteryProximity() {
+  try {
+    const fs = await import('fs');
+    const raw = JSON.parse(fs.readFileSync(new URL('../data/data.json', import.meta.url), 'utf8'));
+    const real = normalize(raw);
+    const masteryNodes = Object.values(real.nodes).filter(n => n.flags.mastery && !n._synthetic);
+    const masteryWithEdges = masteryNodes.filter(n => {
+      const inc = real.edges.filter(e => e.to === n.key);
+      const out = real.edges.filter(e => e.from === n.key);
+      return inc.length > 0 || out.length > 0;
+    });
+    assert(masteryWithEdges.length === masteryNodes.length,
+      `wszystkie ${masteryNodes.length} mastery mają połączenia (mają ${masteryWithEdges.length})`);
+    return masteryNodes.length;
+  } catch (e) {
+    assert(false, `mastery proximity: ${e.message}`);
+  }
+}
+
+// 10. Węzły notable mają połączenia (proximity edges dla węzłów bez connections)
+async function testNotableProximity() {
+  try {
+    const fs = await import('fs');
+    const raw = JSON.parse(fs.readFileSync(new URL('../data/data.json', import.meta.url), 'utf8'));
+    const real = normalize(raw);
+    const notableNodes = Object.values(real.nodes).filter(n => n.flags.notable && !n.flags.mastery && !n._synthetic);
+    const notableWithEdges = notableNodes.filter(n => {
+      const inc = real.edges.filter(e => e.to === n.key);
+      const out = real.edges.filter(e => e.from === n.key);
+      return inc.length > 0 || out.length > 0;
+    });
+    assert(notableWithEdges.length === notableNodes.length,
+      `wszystkie ${notableNodes.length} notable mają połączenia (mają ${notableWithEdges.length})`);
+    return notableNodes.length;
+  } catch (e) {
+    assert(false, `notable proximity: ${e.message}`);
+  }
+}
+
+// 11. Węzły startowe klasy mają połączenia (proximity edges dla class start)
+async function testClassStartProximity() {
+  try {
+    const fs = await import('fs');
+    const raw = JSON.parse(fs.readFileSync(new URL('../data/data.json', import.meta.url), 'utf8'));
+    const real = normalize(raw);
+    const classStartNodes = Object.values(real.nodes).filter(
+      n => (n.group === 0 || n.type === 'classStart') && !n._synthetic
+    );
+    const classStartWithEdges = classStartNodes.filter(n => {
+      const inc = real.edges.filter(e => e.to === n.key);
+      const out = real.edges.filter(e => e.from === n.key);
+      return inc.length > 0 || out.length > 0;
+    });
+    assert(classStartWithEdges.length === classStartNodes.length,
+      `wszystkie ${classStartNodes.length} class start mają połączenia (mają ${classStartWithEdges.length})`);
+    return classStartNodes.length;
+  } catch (e) {
+    assert(false, `class start proximity: ${e.message}`);
+  }
+}
+
 const isNode = typeof process !== 'undefined' && !!process.versions && !!process.versions.node;
 
 export async function runTests() {
   if (isNode) await testReal();
+  if (isNode) await testMasteryProximity();
+  if (isNode) await testNotableProximity();
+  if (isNode) await testClassStartProximity();
   return { passed, failed, results };
 }
 

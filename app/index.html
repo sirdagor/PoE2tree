@@ -37,6 +37,21 @@
       <button id="btn-reset">Reset widoku</button>
     </div>
 
+    <h3 class="mt">Klasa</h3>
+    <select id="class-select">
+      <option value="">— wybierz klasę —</option>
+      <option value="marauder">Marauder</option>
+      <option value="templar">Templar</option>
+      <option value="witch">Witch</option>
+      <option value="ranger">Ranger</option>
+      <option value="duelist">Duelist</option>
+      <option value="monk">Monk</option>
+      <option value="sorceress">Sorceress</option>
+      <option value="shadow">Shadow</option>
+      <option value="warrior">Warrior</option>
+      <option value="druid">Druid</option>
+    </select>
+
     <h3 class="mt">Alokacja</h3>
     <p>Kliknij węzeł na drzewie, aby zaznaczyć/odznaczyć. Grubsze linie to ścieżki alokacji od startów klas.</p>
     <div class="counter">
@@ -54,6 +69,36 @@
 
   <main class="viewport">
     <canvas id="tree-canvas"></canvas>
+
+    <div class="tree-controls" aria-label="Sterowanie widokiem">
+      <button id="btn-zoom-in" class="ctrl-btn" title="Powiększ (+)" aria-label="Powiększ">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+          <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
+        </svg>
+      </button>
+      <button id="btn-zoom-out" class="ctrl-btn" title="Pomniejsz (-)" aria-label="Pomniejsz">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+          <line x1="5" y1="12" x2="19" y2="12"/>
+        </svg>
+      </button>
+      <button id="btn-center" class="ctrl-btn" title="Wyśrodkuj widok" aria-label="Wyśrodkuj widok">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <circle cx="12" cy="12" r="5"/>
+          <circle cx="12" cy="12" r="1.5" fill="currentColor"/>
+          <line x1="12" y1="2" x2="12" y2="5"/><line x1="12" y1="19" x2="12" y2="22"/>
+          <line x1="2" y1="12" x2="5" y2="12"/><line x1="19" y1="12" x2="22" y2="12"/>
+        </svg>
+      </button>
+      <button id="btn-fullscreen" class="ctrl-btn" title="Pełny ekran" aria-label="Pełny ekran">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 9V5a1 1 0 0 1 1-1h4"/><path d="M15 4h4a1 1 0 0 1 1 1v4"/>
+          <path d="M20 15v4a1 1 0 0 1-1 1h-4"/><path d="M9 20H5a1 1 0 0 1-1-1v-4"/>
+        </svg>
+      </button>
+    </div>
+
+    <div class="zoom-hint">Ctrl + Scroll to Zoom</div>
+
     <div id="tooltip" class="tooltip" style="display:none;"></div>
   </main>
 

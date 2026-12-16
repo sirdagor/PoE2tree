@@ -1,9 +1,10 @@
 import { normalize } from './core/normalizer.mjs';
 import { SkillGraph } from './core/graph.mjs';
-import { Renderer as OfficialRenderer } from './ui/renderer.mjs';
+import { OfficialRenderer } from './ui/official.mjs';
 
 const NORMALIZED_URL = '../data/data.normalized.json';
 const RAW_URL = '../data/data.json';
+const ASSET_BASE = '../assets';
 
 let graph, renderer;
 let ui = {};
@@ -14,7 +15,9 @@ async function loadSnapshot() {
   const status = el('status');
   try {
     let raw;
-    if (typeof window !== 'undefined' && document.getElementById('poe2-raw-data')) {
+    if (typeof window !== 'undefined' && window.__POE2_RAW_DATA__) {
+      raw = window.__POE2_RAW_DATA__;
+    } else if (typeof window !== 'undefined' && document.getElementById('poe2-raw-data')) {
       raw = JSON.parse(atob(document.getElementById('poe2-raw-data').textContent));
     } else {
       const res = await fetch(RAW_URL, { cache: 'no-cache' });
@@ -24,12 +27,43 @@ async function loadSnapshot() {
     const snapshot = normalize(raw);
     status.textContent = `Wczytano dane: ${snapshot.meta.nodeCount} wezlow, ${snapshot.meta.edgeCount} krawedzi, ostrzezen: ${snapshot.meta.warningCount}`;
     status.className = snapshot.meta.warningCount ? 'warn' : 'ok';
-    return snapshot;
+    return { snapshot, raw };
   } catch (err) {
     status.textContent = 'BŁĄD: ' + err.message;
     status.className = 'error';
     throw err;
   }
+}
+
+async function loadAssets() {
+  const loadImg = (name) => {
+    const img = new Image();
+    img.src = `${ASSET_BASE}/${name}`;
+    return new Promise((resolve, reject) => {
+      img.onload = () => resolve({ name, img });
+      img.onerror = () => reject(new Error(`Nie można załadować ${name}`));
+    });
+  };
+  const loadJson = (name) => {
+    return fetch(`${ASSET_BASE}/${name}`, { cache: 'no-cache' })
+      .then(r => { if (!r.ok) throw new Error(`Nie można załadować ${name}`); return r.json(); });
+  };
+
+  const [skillsImg, frameImg, lineImg, skillsJson, frameJson, lineJson] = await Promise.all([
+    loadImg('skills.webp'),
+    loadImg('frame.webp'),
+    loadImg('line.webp'),
+    loadJson('skills.json'),
+    loadJson('frame.json'),
+    loadJson('line.json')
+  ]);
+
+  return {
+    images: { skills: skillsImg.img, frame: frameImg.img, line: lineImg.img },
+    skills: skillsJson.frames || {},
+    frame: frameJson.frames || {},
+    line: lineJson.frames || {}
+  };
 }
 
 function showSchemaWarnings(snapshot) {
@@ -63,6 +97,24 @@ function initUI() {
 
   el('btn-fit').addEventListener('click', () => renderer.fitToBounds());
   el('btn-reset').addEventListener('click', () => renderer.resetView());
+  el('btn-zoom-in').addEventListener('click', () => renderer.zoomBy(1.25));
+  el('btn-zoom-out').addEventListener('click', () => renderer.zoomBy(0.8));
+  el('btn-center').addEventListener('click', () => renderer.fitToBounds());
+  el('btn-fullscreen').addEventListener('click', () => {
+    if (!document.fullscreenElement) {
+      document.documentElement.requestFullscreen?.().catch(() => {});
+    } else {
+      document.exitFullscreen?.().catch(() => {});
+    }
+  });
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Tab' && !['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName)) {
+      e.preventDefault();
+      document.body.classList.toggle('ui-open');
+      renderer.setSize(el('tree-canvas').clientWidth, el('tree-canvas').clientHeight);
+      renderer.draw();
+    }
+  });
   el('btn-export').addEventListener('click', exportSelection);
   el('btn-import').addEventListener('click', () => el('file-import').click());
   el('file-import').addEventListener('change', handleImport);
@@ -78,6 +130,12 @@ function initUI() {
     renderResults([]);
     renderer.focusedKey = null;
     renderer.draw();
+  });
+
+  // Selektor klasy - zmienia tło canvasa
+  el('class-select').addEventListener('change', e => {
+    const className = e.target.value;
+    renderer.setBackgroundClass(className);
   });
 
   const tooltip = el('tooltip');
@@ -107,7 +165,6 @@ function initUI() {
 }
 
 function cleanupStat(s) {
-  // Usuwa surowe tagi nawiasowe np. [BuffMagnitude|Magnitude] -> BuffMagnitude → Magnitude
   return String(s == null ? '' : s)
     .replace(/\[|\]/g, '')
     .replace(/\|/g, ' → ')
@@ -130,7 +187,6 @@ function renderSelection() {
   }
 }
 
-/** Renderuje podsumowanie wszystkich wybranych węzłów w panelu po prawej. */
 function renderSelectionSummary() {
   ui.emptyDetails.style.display = 'none';
   ui.detailContent.style.display = 'block';
@@ -300,15 +356,20 @@ function handleImport(e) {
 }
 
 async function main() {
-  const snapshot = await loadSnapshot();
+  const { snapshot, raw } = await loadSnapshot();
   showSchemaWarnings(snapshot);
   graph = new SkillGraph(snapshot);
 
   renderer = new OfficialRenderer(el('tree-canvas'), graph);
-
   renderer.onSelectionChange = renderSelection;
   renderer.setSize(el('tree-canvas').clientWidth, el('tree-canvas').clientHeight);
-  renderer.fitToBounds();
+
+  try {
+    await renderer.load(raw);
+  } catch (err) {
+    console.warn('Nie można załadować assetów (tryb fallback):', err.message);
+    renderer.fitToBounds();
+  }
 
   window.addEventListener('resize', () => {
     renderer.setSize(el('tree-canvas').clientWidth, el('tree-canvas').clientHeight);
@@ -318,7 +379,6 @@ async function main() {
   window.__poe = { graph, renderer };
   initUI();
 
-  // Szczegóły po najechaniu (gdy nic nie wybrane)
   const origDraw = renderer.draw.bind(renderer);
   let lastHover = null;
   const drawWithHover = () => {

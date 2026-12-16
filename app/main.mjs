@@ -132,11 +132,15 @@ function initUI() {
     renderer.draw();
   });
 
-  // Selektor klasy - zmienia tło canvasa
-  el('class-select').addEventListener('change', e => {
-    const className = e.target.value;
+  // Selektor klasy (panel boczny + HUD) - zmienia tło i punkt startowy.
+  const onClassChange = (className) => {
+    if (!className) return;
+    if (el('class-select')) el('class-select').value = className.toLowerCase();
+    if (el('hud-class-select')) el('hud-class-select').value = className.charAt(0).toUpperCase() + className.slice(1).toLowerCase();
     renderer.setBackgroundClass(className);
-  });
+  };
+  el('class-select').addEventListener('change', e => onClassChange(e.target.value));
+  el('hud-class-select').addEventListener('change', e => onClassChange(e.target.value));
 
   const tooltip = el('tooltip');
   let lastTooltipKey = null;

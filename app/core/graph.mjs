@@ -27,6 +27,7 @@ export class SkillGraph {
     this.selected = new Set();   // klucze wybranych/przydzielonych węzłów
     this.hovered = null;         // klucz pod myszką
     this.focused = null;         // klucz z wyników wyszukiwania
+    this.activeStartKey = null;  // klucz punktu startowego wybranej klasy
     this._startKeys = Object.keys(this.nodes).filter(k => this.nodes[k].group === 0 || this.nodes[k].type === 'classStart');
     this._startKeySet = new Set(this._startKeys);
   }
@@ -153,10 +154,19 @@ export class SkillGraph {
     return set;
   }
 
-  /** Czy węzeł można obecnie przydzielić (sąsiaduje z wybranym lub jest startowy). */
+  setActiveStart(key) {
+    this.activeStartKey = key || null;
+  }
+
+  /** Czy węzeł można obecnie przydzielić (sąsiaduje z wybranym lub ze startem aktywnej klasy). */
   canAllocate(key) {
     if (this.selected.has(key)) return false;
-    if (this._startKeySet.has(key)) return true;
+    if (this.activeStartKey) {
+      if (key === this.activeStartKey) return false;
+      if (this.adjacency.get(this.activeStartKey)?.has(key)) return true;
+    } else if (this._startKeySet.has(key)) {
+      return true;
+    }
     for (const s of this.selected) {
       if (this.adjacency.get(s)?.has(key)) return true;
     }

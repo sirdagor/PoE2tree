@@ -190,6 +190,13 @@ export class OfficialRenderer extends Renderer {
   async setClass(name) {
     if (!this.raw) return;
     this.activeClass = name;
+    const clsIdx = this.raw.classes?.findIndex(c => c.name.toLowerCase() === name.toLowerCase()) ?? -1;
+    const startNode = clsIdx >= 0
+      ? this._nodes.find(n => Array.isArray(this.raw.nodes[n.key]?.classStartIndex) && this.raw.nodes[n.key].classStartIndex.includes(clsIdx))
+      : null;
+    this.graph.setActiveStart(startNode ? startNode.key : null);
+    this._activeStartNode = startNode || null;
+
     if (this.atlases) {
       try {
         const art = await loadAtlas(`background-${name.toLowerCase()}`);
@@ -280,6 +287,20 @@ export class OfficialRenderer extends Renderer {
         this._drawSpriteFrame(atGroup, atGroup.frames['startNode:MainCircle']?.frame, 0, 0);
       } else {
         this.drawStartCircle(c);
+      }
+      if (this._activeStartNode) {
+        const sn = this._activeStartNode;
+        c.beginPath();
+        c.arc(sn.x, sn.y, 76, 0, Math.PI * 2);
+        c.fillStyle = 'rgba(238, 213, 146, 0.25)';
+        c.fill();
+        c.beginPath();
+        c.arc(sn.x, sn.y, 50, 0, Math.PI * 2);
+        c.fillStyle = '#1b1710';
+        c.fill();
+        c.lineWidth = Math.max(8, 2 / this.scale);
+        c.strokeStyle = '#eed592';
+        c.stroke();
       }
     }
 

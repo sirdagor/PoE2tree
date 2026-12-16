@@ -63,6 +63,40 @@ body:not(.ui-open) .panel {
   backdrop-filter: blur(6px);
 }
 
+.hud-class-box {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  z-index: 20;
+}
+
+.hud-class-box select {
+  height: 40px;
+  padding: 0 14px;
+  border-radius: 10px;
+  background: rgba(38, 44, 62, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: #e2e8f0;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  backdrop-filter: blur(6px);
+  outline: none;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.hud-class-box select:hover,
+.hud-class-box select:focus {
+  background: rgba(54, 62, 86, 0.92);
+  border-color: rgba(238, 213, 146, 0.45);
+  color: #ffffff;
+}
+
+.hud-class-box select option {
+  background: #161d26;
+  color: #e2e8f0;
+}
+
 .bar {
   display: flex; align-items: center; gap: 12px;
   padding: 8px 16px; border-bottom: 1px solid #2a333f;

@@ -3,6 +3,7 @@
 // W przeglądarce: importowane przez tests/unit_tests.html
 
 import { normalize, diffSnapshots } from '../app/core/normalizer.mjs';
+import { SkillGraph } from '../app/core/graph.mjs';
 
 let passed = 0;
 let failed = 0;
@@ -187,6 +188,40 @@ async function testClassStartProximity() {
     assert(false, `class start proximity: ${e.message}`);
   }
 }
+
+// 12. Testy SkillGraph: activeStartKey, canAllocate, toggle, findPath oraz flaga synthetic na krawędziach
+function testSkillGraphAndSyntheticEdges() {
+  const sampleGraphRaw = {
+    nodes: {
+      startA: { group: 0, classStartIndex: [0], x: 0, y: 0, connections: [{ to: 'p1', orbit: 0, orbitX: 0, orbitY: 0 }] },
+      startB: { group: 0, classStartIndex: [1], x: 100, y: 0, connections: [{ to: 'p2', orbit: 0, orbitX: 0, orbitY: 0 }] },
+      p1: { group: 1, name: 'Start A Neighbor', x: 20, y: 20, connections: [{ to: 'p3', orbit: 0, orbitX: 0, orbitY: 0 }] },
+      p2: { group: 2, name: 'Start B Neighbor', x: 120, y: 20, connections: [] },
+      p3: { group: 1, isNotable: true, name: 'Notable A', x: 40, y: 40, connections: [] },
+      p4: { group: 1, isNotable: true, name: 'Isolated Notable', x: 50, y: 50, connections: [] }
+    }
+  };
+  const snap = normalize(sampleGraphRaw);
+  const realEdge = snap.edges.find(e => e.from === 'startA' && e.to === 'p1');
+  const synthEdge = snap.edges.find(e => e.from === 'p4' || e.to === 'p4');
+  assert(realEdge && !realEdge.synthetic, 'rzeczywista krawędź z connections nie ma flagi synthetic');
+  assert(synthEdge && synthEdge.synthetic === true, 'krawędź proximity ma flagę synthetic: true');
+
+  const g = new SkillGraph(snap);
+  assert(g.startKeys().includes('startA') && g.startKeys().includes('startB'), 'startKeys zwraca węzły startowe');
+  g.setActiveStart('startA');
+  assert(g.canAllocate('p1') === true, 'sąsiad aktywnego startu klasy jest możliwy do alokacji');
+  assert(g.canAllocate('p2') === false, 'sąsiad innego startu klasy nie jest podświetlony jako canAllocate');
+  assert(g.canAllocate('startA') === false, 'sam punkt startowy nie jest celem alokacji');
+
+  g.toggle('p1');
+  assert(g.isSelected('p1') === true, 'toggle zaznacza węzeł p1');
+  assert(g.canAllocate('p3') === true, 'po zaznaczeniu p1 sąsiad p3 staje się canAllocate');
+  const path = g.findPath('startA', 'p3');
+  assert(Array.isArray(path) && path.join('>') === 'startA>p1>p3', 'findPath znajduje najkrótszą ścieżkę startA->p1->p3');
+}
+
+testSkillGraphAndSyntheticEdges();
 
 const isNode = typeof process !== 'undefined' && !!process.versions && !!process.versions.node;
 

@@ -219,6 +219,12 @@ function testSkillGraphAndSyntheticEdges() {
   assert(g.canAllocate('p3') === true, 'po zaznaczeniu p1 sąsiad p3 staje się canAllocate');
   const path = g.findPath('startA', 'p3');
   assert(Array.isArray(path) && path.join('>') === 'startA>p1>p3', 'findPath znajduje najkrótszą ścieżkę startA->p1->p3');
+
+  g.clearSelection();
+  g.togglePath('p3');
+  assert(g.isSelected('p1') && g.isSelected('p3') && !g.isSelected('startA'), 'togglePath(p3) alokuje całą ścieżkę od startA bez samego startA');
+  g.togglePath('p1');
+  assert(!g.isSelected('p1') && !g.isSelected('p3'), 'odznaczenie węzła pośredniego p1 odcina i usuwa zależny węzeł p3');
 }
 
 testSkillGraphAndSyntheticEdges();

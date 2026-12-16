@@ -104,6 +104,97 @@ body:not(.ui-open) .panel {
   color: #e2e8f0;
 }
 
+.hud-summary {
+  position: absolute;
+  top: 212px;
+  left: 16px;
+  z-index: 20;
+  width: 300px;
+  max-height: calc(100vh - 228px);
+  display: flex;
+  flex-direction: column;
+  border-radius: 10px;
+  background: rgba(20, 24, 34, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+  overflow: hidden;
+}
+
+.hud-summary-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(30, 36, 52, 0.65);
+}
+
+.hud-summary-title {
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: #eed592;
+}
+
+.hud-summary-meta {
+  margin-top: 3px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: #cbd5e1;
+}
+
+.hud-summary-meta strong {
+  color: #ffffff;
+}
+
+.hud-clear-btn {
+  padding: 4px 9px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(45, 53, 74, 0.8);
+  color: #cbd5e1;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.hud-clear-btn:hover {
+  background: rgba(65, 76, 104, 0.95);
+  color: #ffffff;
+}
+
+.hud-stats-list {
+  margin: 0;
+  padding: 8px 12px;
+  list-style: none;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: #dbeafe;
+}
+
+.hud-stats-list li {
+  padding-bottom: 4px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.hud-stats-list li:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.hud-stat-num {
+  color: #eed592;
+  font-weight: 600;
+}
+
 .bar {
   display: flex; align-items: center; gap: 12px;
   padding: 8px 16px; border-bottom: 1px solid #2a333f;
@@ -300,6 +391,21 @@ h3.mt { margin-top: 16px; }
     </div>
 
     <div class="zoom-hint">Ctrl + Scroll to Zoom</div>
+
+    <aside id="hud-summary" class="hud-summary" style="display:none;" aria-label="Podsumowanie wybranych węzłów">
+      <div class="hud-summary-header">
+        <div>
+          <div class="hud-summary-title">Podsumowanie buildu</div>
+          <div class="hud-summary-meta">
+            <span>Punkty: <strong id="hud-points">0</strong></span>
+            <span>·</span>
+            <span>Poziom: <strong id="hud-level">1</strong></span>
+          </div>
+        </div>
+        <button id="hud-clear-btn" class="hud-clear-btn" title="Wyczyść wybór">Wyczyść</button>
+      </div>
+      <ul id="hud-stats-list" class="hud-stats-list"></ul>
+    </aside>
 
     <div class="hud-class-box">
       <select id="hud-class-select" aria-label="Wybór postaci" title="Wybór postaci">
@@ -197358,6 +197464,88 @@ class SkillGraph {
     return this.isSelected(key);
   }
 
+  /** Najkrótsza ścieżka od aktywnego startu lub już wybranych węzłów do target (BFS). */
+  findPathToTarget(target) {
+    const tNode = this.nodes[target];
+    if (!tNode || tNode.hidden || tNode.type === 'mastery' || target === 'root') return null;
+    if (target === this.activeStartKey) return null;
+
+    const rootSet = new Set(this.activeStartKey ? [this.activeStartKey] : this._startKeys);
+    for (const s of this.selected) rootSet.add(s);
+    if (!rootSet.size) return [target];
+
+    const visited = new Set(rootSet);
+    const parent = new Map();
+    const queue = [...rootSet];
+    let head = 0;
+    while (head < queue.length) {
+      const cur = queue[head++];
+      for (const nb of this.neighbors(cur)) {
+        if (visited.has(nb)) continue;
+        const nbNode = this.nodes[nb];
+        if (!nbNode || nbNode.hidden || nbNode.type === 'mastery' || nb === 'root') continue;
+        visited.add(nb);
+        parent.set(nb, cur);
+        if (nb === target) {
+          const path = [target];
+          let p = cur;
+          while (p !== undefined && !rootSet.has(p)) {
+            path.push(p);
+            p = parent.get(p);
+          }
+          return path.reverse();
+        }
+        queue.push(nb);
+      }
+    }
+    return null;
+  }
+
+  /** Usuwa węzeł oraz wszystkie wybrane węzły odcięte od punktu startowego. */
+  unallocate(target) {
+    if (!this.selected.has(target)) return false;
+    this.selected.delete(target);
+    const roots = this.activeStartKey ? [this.activeStartKey] : this._startKeys;
+    const reachable = new Set();
+    const queue = [];
+    for (const r of roots) {
+      if (r === this.activeStartKey || this.selected.has(r)) {
+        reachable.add(r);
+        queue.push(r);
+      }
+    }
+    let head = 0;
+    while (head < queue.length) {
+      const cur = queue[head++];
+      for (const nb of this.neighbors(cur)) {
+        if (!reachable.has(nb) && this.selected.has(nb)) {
+          reachable.add(nb);
+          queue.push(nb);
+        }
+      }
+    }
+    for (const s of [...this.selected]) {
+      if (!reachable.has(s)) this.selected.delete(s);
+    }
+    this.selectionChanged();
+    return true;
+  }
+
+  /** Zaznacza najkrótszą ścieżkę do węzła lub odznacza węzeł z odciętymi gałęziami. */
+  togglePath(key) {
+    if (this.selected.has(key)) {
+      this.unallocate(key);
+      return false;
+    }
+    const path = this.findPathToTarget(key);
+    if (!path || !path.length) return false;
+    for (const k of path) {
+      if (k !== this.activeStartKey) this.selected.add(k);
+    }
+    this.selectionChanged();
+    return true;
+  }
+
   select(key, exclusive = false) {
     if (exclusive) this.selected.clear();
     this.selected.add(key);
@@ -198370,7 +198558,12 @@ class OfficialRenderer extends Renderer {
     const startNode = clsIdx >= 0
       ? this._nodes.find(n => Array.isArray(this.raw.nodes[n.key]?.classStartIndex) && this.raw.nodes[n.key].classStartIndex.includes(clsIdx))
       : null;
-    this.graph.setActiveStart(startNode ? startNode.key : null);
+    const nextStartKey = startNode ? startNode.key : null;
+    if (this.graph.activeStartKey && this.graph.activeStartKey !== nextStartKey && this.graph.selected.size > 0) {
+      this.graph.clearSelection();
+      this.onSelectionChange?.();
+    }
+    this.graph.setActiveStart(nextStartKey);
     this._activeStartNode = startNode || null;
 
     if (this.atlases) {
@@ -198516,6 +198709,8 @@ class OfficialRenderer extends Renderer {
 
   drawEdges(c, ascId, v) {
     const sel = this.graph.selected;
+    const startK = this.graph.activeStartKey;
+    const isEdgeOn = (f, t) => sel.size > 0 && (sel.has(f) || f === startK) && (sel.has(t) || t === startK) && (sel.has(f) || sel.has(t));
     const vl = v.l, vr = v.r, vt = v.t, vb = v.b;
     c.lineCap = 'round';
 
@@ -198525,7 +198720,7 @@ class OfficialRenderer extends Renderer {
       const item = this._edgeCache[i];
       if (item.ascId !== ascId) continue;
       if (item.maxX < vl || item.minX > vr || item.maxY < vt || item.minY > vb) continue;
-      if (sel.size && sel.has(item.e.from) && sel.has(item.e.to)) continue;
+      if (isEdgeOn(item.e.from, item.e.to)) continue;
       if (item.arc) {
         const arc = item.arc;
         c.moveTo(item.a.x, item.a.y);
@@ -198548,7 +198743,7 @@ class OfficialRenderer extends Renderer {
       const item = this._edgeCache[i];
       if (item.ascId !== ascId) continue;
       if (item.maxX < vl || item.minX > vr || item.maxY < vt || item.minY > vb) continue;
-      if (!(sel.has(item.e.from) && sel.has(item.e.to))) continue;
+      if (!isEdgeOn(item.e.from, item.e.to)) continue;
       hasActive = true;
       if (item.arc) {
         const arc = item.arc;
@@ -198694,8 +198889,7 @@ class OfficialRenderer extends Renderer {
     const r = this.canvas.getBoundingClientRect();
     const hit = this.hitTest(e.clientX - r.left, e.clientY - r.top);
     if (!hit) return;
-    this.graph.toggle(hit);
-    this.graph.selectionChanged();
+    this.graph.togglePath(hit);
     this.onSelectionChange?.();
     this.requestDraw();
   }
@@ -198820,6 +199014,7 @@ function initUI() {
   el('btn-import').addEventListener('click', () => el('file-import').click());
   el('file-import').addEventListener('change', handleImport);
   el('btn-clear').addEventListener('click', clearSelection);
+  el('hud-clear-btn').addEventListener('click', clearSelection);
 
   ui.search.addEventListener('input', e => {
     const q = e.target.value.trim();
@@ -198881,10 +199076,73 @@ function hideDetails() {
   ui.detailContent.style.display = 'none';
 }
 
+function aggregateStats(keys, graphObj) {
+  const groups = new Map();
+  for (const k of keys) {
+    const n = graphObj.getNode(k);
+    if (!n || !n.stats) continue;
+    for (const rawStat of n.stats) {
+      const clean = cleanupStat(rawStat);
+      if (!clean) continue;
+      // Pomija linie opisowe w nawiasach typu "(...)" na osobnych wierszach? Nie, zostawiamy treść, ale grupujemy liczby.
+      const nums = [];
+      const tpl = clean.replace(/[+-]?\d+(?:\.\d+)?/g, (m) => {
+        nums.push(parseFloat(m));
+        return `{${nums.length - 1}}`;
+      });
+      const existing = groups.get(tpl);
+      if (existing) {
+        existing.count++;
+        for (let i = 0; i < nums.length; i++) {
+          existing.sums[i] = (existing.sums[i] || 0) + nums[i];
+        }
+      } else {
+        groups.set(tpl, { tpl, sums: nums, count: 1, hasPlus: /^\+/.test(clean) });
+      }
+    }
+  }
+  const formatNum = (v) => {
+    const rounded = Math.round(v * 100) / 100;
+    return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(2).replace(/\.?0+$/, '');
+  };
+  return [...groups.values()]
+    .sort((a, b) => b.sums.length - a.sums.length || b.count - a.count || a.tpl.localeCompare(b.tpl))
+    .map(g => {
+      if (!g.sums.length) {
+        return escapeHtml(g.tpl) + (g.count > 1 ? ` <span class="hud-stat-num">×${g.count}</span>` : '');
+      }
+      let idx = 0;
+      const html = escapeHtml(g.tpl).replace(/\{(\d+)\}/g, () => {
+        const val = g.sums[idx++];
+        const txt = formatNum(val);
+        return `<span class="hud-stat-num">${txt}</span>`;
+      });
+      return html;
+    });
+}
+
+function renderHudSummary() {
+  const box = el('hud-summary');
+  if (!box) return;
+  const pts = graph.selected.size;
+  if (!pts) {
+    box.style.display = 'none';
+    return;
+  }
+  box.style.display = 'flex';
+  el('hud-points').textContent = pts;
+  el('hud-level').textContent = pts <= 99 ? String(pts + 1) : `100 (+${pts - 99} z zadań)`;
+  const lines = aggregateStats([...graph.selected], graph);
+  el('hud-stats-list').innerHTML = lines.length
+    ? lines.map(l => `<li>${l}</li>`).join('')
+    : '<li style="color:#94a3b8">Brak modyfikatorów liczbowych</li>';
+}
+
 function renderSelection() {
   updateCounter();
   renderer.selectedKeys = new Set(graph.selected);
   renderer.draw();
+  renderHudSummary();
   if (graph.selected.size) {
     renderSelectionSummary();
   } else {

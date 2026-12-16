@@ -99,6 +99,21 @@
 
     <div class="zoom-hint">Ctrl + Scroll to Zoom</div>
 
+    <aside id="hud-summary" class="hud-summary" style="display:none;" aria-label="Podsumowanie wybranych węzłów">
+      <div class="hud-summary-header">
+        <div>
+          <div class="hud-summary-title">Podsumowanie buildu</div>
+          <div class="hud-summary-meta">
+            <span>Punkty: <strong id="hud-points">0</strong></span>
+            <span>·</span>
+            <span>Poziom: <strong id="hud-level">1</strong></span>
+          </div>
+        </div>
+        <button id="hud-clear-btn" class="hud-clear-btn" title="Wyczyść wybór">Wyczyść</button>
+      </div>
+      <ul id="hud-stats-list" class="hud-stats-list"></ul>
+    </aside>
+
     <div class="hud-class-box">
       <select id="hud-class-select" aria-label="Wybór postaci" title="Wybór postaci">
         <option value="Monk">Monk</option>

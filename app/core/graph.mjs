@@ -127,6 +127,88 @@ export class SkillGraph {
     return this.isSelected(key);
   }
 
+  /** Najkrótsza ścieżka od aktywnego startu lub już wybranych węzłów do target (BFS). */
+  findPathToTarget(target) {
+    const tNode = this.nodes[target];
+    if (!tNode || tNode.hidden || tNode.type === 'mastery' || target === 'root') return null;
+    if (target === this.activeStartKey) return null;
+
+    const rootSet = new Set(this.activeStartKey ? [this.activeStartKey] : this._startKeys);
+    for (const s of this.selected) rootSet.add(s);
+    if (!rootSet.size) return [target];
+
+    const visited = new Set(rootSet);
+    const parent = new Map();
+    const queue = [...rootSet];
+    let head = 0;
+    while (head < queue.length) {
+      const cur = queue[head++];
+      for (const nb of this.neighbors(cur)) {
+        if (visited.has(nb)) continue;
+        const nbNode = this.nodes[nb];
+        if (!nbNode || nbNode.hidden || nbNode.type === 'mastery' || nb === 'root') continue;
+        visited.add(nb);
+        parent.set(nb, cur);
+        if (nb === target) {
+          const path = [target];
+          let p = cur;
+          while (p !== undefined && !rootSet.has(p)) {
+            path.push(p);
+            p = parent.get(p);
+          }
+          return path.reverse();
+        }
+        queue.push(nb);
+      }
+    }
+    return null;
+  }
+
+  /** Usuwa węzeł oraz wszystkie wybrane węzły odcięte od punktu startowego. */
+  unallocate(target) {
+    if (!this.selected.has(target)) return false;
+    this.selected.delete(target);
+    const roots = this.activeStartKey ? [this.activeStartKey] : this._startKeys;
+    const reachable = new Set();
+    const queue = [];
+    for (const r of roots) {
+      if (r === this.activeStartKey || this.selected.has(r)) {
+        reachable.add(r);
+        queue.push(r);
+      }
+    }
+    let head = 0;
+    while (head < queue.length) {
+      const cur = queue[head++];
+      for (const nb of this.neighbors(cur)) {
+        if (!reachable.has(nb) && this.selected.has(nb)) {
+          reachable.add(nb);
+          queue.push(nb);
+        }
+      }
+    }
+    for (const s of [...this.selected]) {
+      if (!reachable.has(s)) this.selected.delete(s);
+    }
+    this.selectionChanged();
+    return true;
+  }
+
+  /** Zaznacza najkrótszą ścieżkę do węzła lub odznacza węzeł z odciętymi gałęziami. */
+  togglePath(key) {
+    if (this.selected.has(key)) {
+      this.unallocate(key);
+      return false;
+    }
+    const path = this.findPathToTarget(key);
+    if (!path || !path.length) return false;
+    for (const k of path) {
+      if (k !== this.activeStartKey) this.selected.add(k);
+    }
+    this.selectionChanged();
+    return true;
+  }
+
   select(key, exclusive = false) {
     if (exclusive) this.selected.clear();
     this.selected.add(key);

@@ -194,7 +194,12 @@ export class OfficialRenderer extends Renderer {
     const startNode = clsIdx >= 0
       ? this._nodes.find(n => Array.isArray(this.raw.nodes[n.key]?.classStartIndex) && this.raw.nodes[n.key].classStartIndex.includes(clsIdx))
       : null;
-    this.graph.setActiveStart(startNode ? startNode.key : null);
+    const nextStartKey = startNode ? startNode.key : null;
+    if (this.graph.activeStartKey && this.graph.activeStartKey !== nextStartKey && this.graph.selected.size > 0) {
+      this.graph.clearSelection();
+      this.onSelectionChange?.();
+    }
+    this.graph.setActiveStart(nextStartKey);
     this._activeStartNode = startNode || null;
 
     if (this.atlases) {
@@ -340,6 +345,8 @@ export class OfficialRenderer extends Renderer {
 
   drawEdges(c, ascId, v) {
     const sel = this.graph.selected;
+    const startK = this.graph.activeStartKey;
+    const isEdgeOn = (f, t) => sel.size > 0 && (sel.has(f) || f === startK) && (sel.has(t) || t === startK) && (sel.has(f) || sel.has(t));
     const vl = v.l, vr = v.r, vt = v.t, vb = v.b;
     c.lineCap = 'round';
 
@@ -349,7 +356,7 @@ export class OfficialRenderer extends Renderer {
       const item = this._edgeCache[i];
       if (item.ascId !== ascId) continue;
       if (item.maxX < vl || item.minX > vr || item.maxY < vt || item.minY > vb) continue;
-      if (sel.size && sel.has(item.e.from) && sel.has(item.e.to)) continue;
+      if (isEdgeOn(item.e.from, item.e.to)) continue;
       if (item.arc) {
         const arc = item.arc;
         c.moveTo(item.a.x, item.a.y);
@@ -372,7 +379,7 @@ export class OfficialRenderer extends Renderer {
       const item = this._edgeCache[i];
       if (item.ascId !== ascId) continue;
       if (item.maxX < vl || item.minX > vr || item.maxY < vt || item.minY > vb) continue;
-      if (!(sel.has(item.e.from) && sel.has(item.e.to))) continue;
+      if (!isEdgeOn(item.e.from, item.e.to)) continue;
       hasActive = true;
       if (item.arc) {
         const arc = item.arc;
@@ -518,8 +525,7 @@ export class OfficialRenderer extends Renderer {
     const r = this.canvas.getBoundingClientRect();
     const hit = this.hitTest(e.clientX - r.left, e.clientY - r.top);
     if (!hit) return;
-    this.graph.toggle(hit);
-    this.graph.selectionChanged();
+    this.graph.togglePath(hit);
     this.onSelectionChange?.();
     this.requestDraw();
   }

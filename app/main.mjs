@@ -119,6 +119,7 @@ function initUI() {
   el('btn-import').addEventListener('click', () => el('file-import').click());
   el('file-import').addEventListener('change', handleImport);
   el('btn-clear').addEventListener('click', clearSelection);
+  el('hud-clear-btn').addEventListener('click', clearSelection);
 
   ui.search.addEventListener('input', e => {
     const q = e.target.value.trim();
@@ -180,10 +181,73 @@ function hideDetails() {
   ui.detailContent.style.display = 'none';
 }
 
+function aggregateStats(keys, graphObj) {
+  const groups = new Map();
+  for (const k of keys) {
+    const n = graphObj.getNode(k);
+    if (!n || !n.stats) continue;
+    for (const rawStat of n.stats) {
+      const clean = cleanupStat(rawStat);
+      if (!clean) continue;
+      // Pomija linie opisowe w nawiasach typu "(...)" na osobnych wierszach? Nie, zostawiamy treść, ale grupujemy liczby.
+      const nums = [];
+      const tpl = clean.replace(/[+-]?\d+(?:\.\d+)?/g, (m) => {
+        nums.push(parseFloat(m));
+        return `{${nums.length - 1}}`;
+      });
+      const existing = groups.get(tpl);
+      if (existing) {
+        existing.count++;
+        for (let i = 0; i < nums.length; i++) {
+          existing.sums[i] = (existing.sums[i] || 0) + nums[i];
+        }
+      } else {
+        groups.set(tpl, { tpl, sums: nums, count: 1, hasPlus: /^\+/.test(clean) });
+      }
+    }
+  }
+  const formatNum = (v) => {
+    const rounded = Math.round(v * 100) / 100;
+    return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(2).replace(/\.?0+$/, '');
+  };
+  return [...groups.values()]
+    .sort((a, b) => b.sums.length - a.sums.length || b.count - a.count || a.tpl.localeCompare(b.tpl))
+    .map(g => {
+      if (!g.sums.length) {
+        return escapeHtml(g.tpl) + (g.count > 1 ? ` <span class="hud-stat-num">×${g.count}</span>` : '');
+      }
+      let idx = 0;
+      const html = escapeHtml(g.tpl).replace(/\{(\d+)\}/g, () => {
+        const val = g.sums[idx++];
+        const txt = formatNum(val);
+        return `<span class="hud-stat-num">${txt}</span>`;
+      });
+      return html;
+    });
+}
+
+function renderHudSummary() {
+  const box = el('hud-summary');
+  if (!box) return;
+  const pts = graph.selected.size;
+  if (!pts) {
+    box.style.display = 'none';
+    return;
+  }
+  box.style.display = 'flex';
+  el('hud-points').textContent = pts;
+  el('hud-level').textContent = pts <= 99 ? String(pts + 1) : `100 (+${pts - 99} z zadań)`;
+  const lines = aggregateStats([...graph.selected], graph);
+  el('hud-stats-list').innerHTML = lines.length
+    ? lines.map(l => `<li>${l}</li>`).join('')
+    : '<li style="color:#94a3b8">Brak modyfikatorów liczbowych</li>';
+}
+
 function renderSelection() {
   updateCounter();
   renderer.selectedKeys = new Set(graph.selected);
   renderer.draw();
+  renderHudSummary();
   if (graph.selected.size) {
     renderSelectionSummary();
   } else {

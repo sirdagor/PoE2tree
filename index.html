@@ -165,8 +165,9 @@ body:not(.ui-open) .panel {
 .hud-summary-meta {
   margin-top: 3px;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   font-size: 12px;
   color: #cbd5e1;
 }
@@ -519,6 +520,7 @@ h3.mt { margin-top: 16px; }
             <span>Punkty: <strong id="hud-points">0</strong></span>
             <span>·</span>
             <span>Poziom: <strong id="hud-level">1</strong></span>
+            <span id="hud-asc-wrap" style="display:none;">· <span id="hud-asc-label">Ascendencja:</span> <strong id="hud-asc-points">0 / 8</strong></span>
           </div>
         </div>
         <button id="hud-clear-btn" class="hud-clear-btn" title="Wyczyść wybór">Wyczyść</button>
@@ -543,6 +545,9 @@ h3.mt { margin-top: 16px; }
         <option value="Huntress">Huntress</option>
         <option value="Mercenary">Mercenary</option>
         <option value="Druid">Druid</option>
+      </select>
+      <select id="hud-asc-select" aria-label="Ascendancja" title="Ascendancja">
+        <option value="">— Ascendancja —</option>
       </select>
     </div>
 
@@ -197489,6 +197494,7 @@ class SkillGraph {
     this.hovered = null;         // klucz pod myszką
     this.focused = null;         // klucz z wyników wyszukiwania
     this.activeStartKey = null;  // klucz punktu startowego wybranej klasy
+    this.activeAscStartKey = null; // klucz punktu startowego wybranej ascendancji
     this._startKeys = Object.keys(this.nodes).filter(k => this.nodes[k].group === 0 || this.nodes[k].type === 'classStart');
     this._startKeySet = new Set(this._startKeys);
   }
@@ -197592,9 +197598,10 @@ class SkillGraph {
   findPathToTarget(target) {
     const tNode = this.nodes[target];
     if (!tNode || tNode.hidden || tNode.type === 'mastery' || target === 'root') return null;
-    if (target === this.activeStartKey) return null;
+    if (target === this.activeStartKey || target === this.activeAscStartKey) return null;
 
     const rootSet = new Set(this.activeStartKey ? [this.activeStartKey] : this._startKeys);
+    if (this.activeAscStartKey) rootSet.add(this.activeAscStartKey);
     for (const s of this.selected) rootSet.add(s);
     if (!rootSet.size) return [target];
 
@@ -197629,11 +197636,12 @@ class SkillGraph {
   unallocate(target) {
     if (!this.selected.has(target)) return false;
     this.selected.delete(target);
-    const roots = this.activeStartKey ? [this.activeStartKey] : this._startKeys;
+    const roots = this.activeStartKey ? [this.activeStartKey] : [...this._startKeys];
+    if (this.activeAscStartKey) roots.push(this.activeAscStartKey);
     const reachable = new Set();
     const queue = [];
     for (const r of roots) {
-      if (r === this.activeStartKey || this.selected.has(r)) {
+      if (r === this.activeStartKey || r === this.activeAscStartKey || this.selected.has(r)) {
         reachable.add(r);
         queue.push(r);
       }
@@ -197664,7 +197672,7 @@ class SkillGraph {
     const path = this.findPathToTarget(key);
     if (!path || !path.length) return false;
     for (const k of path) {
-      if (k !== this.activeStartKey) this.selected.add(k);
+      if (k !== this.activeStartKey && k !== this.activeAscStartKey) this.selected.add(k);
     }
     this.selectionChanged();
     return true;
@@ -197701,11 +197709,16 @@ class SkillGraph {
     this.activeStartKey = key || null;
   }
 
-  /** Czy węzeł można obecnie przydzielić (sąsiaduje z wybranym lub ze startem aktywnej klasy). */
+  setActiveAscStart(key) {
+    this.activeAscStartKey = key || null;
+  }
+
+  /** Czy węzeł można obecnie przydzielić (sąsiaduje z wybranym lub ze startem aktywnej klasy/ascendancji). */
   canAllocate(key) {
     if (this.selected.has(key)) return false;
+    if (key === this.activeStartKey || key === this.activeAscStartKey) return false;
+    if (this.activeAscStartKey && this.adjacency.get(this.activeAscStartKey)?.has(key)) return true;
     if (this.activeStartKey) {
-      if (key === this.activeStartKey) return false;
       if (this.adjacency.get(this.activeStartKey)?.has(key)) return true;
     } else if (this._startKeySet.has(key)) {
       return true;
@@ -198618,16 +198631,20 @@ class OfficialRenderer extends Renderer {
       this.graph.adjacency.get(from)?.add(to);
       this.graph.adjacency.get(to)?.add(from);
 
+      const ox = ra.ascendancyId ? (this._ascOffset?.x || 0) : 0;
+      const oy = ra.ascendancyId ? (this._ascOffset?.y || 0) : 0;
+      const ascS = ra.ascendancyId ? (this._ascScale || 1) : 1;
+
       let center = null;
       if (orbit && (orbitX || orbitY)) {
-        center = [orbitX, orbitY];
+        center = [(orbitX - ox) * ascS, (orbitY - oy) * ascS];
       } else {
-        const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy), r = R[Math.abs(orbit)];
+        const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy), r = R[Math.abs(orbit)] * ascS;
         if (r && d < r * 2) {
           const p = Math.sqrt(r * r - d * d / 4) * Math.sign(orbit);
           center = [a.x + dx / 2 + p * dy / d, a.y + dy / 2 - p * dx / d];
-        } else if (!orbit && ra.group === rb.group && ra.orbit === rb.orbit && ra.orbit && !ra.ascendancyId) {
-          center = [G[ra.group].x, G[ra.group].y];
+        } else if (!orbit && ra.group === rb.group && ra.orbit === rb.orbit && ra.orbit) {
+          center = [(G[ra.group].x - ox) * ascS, (G[ra.group].y - oy) * ascS];
         }
       }
 
@@ -198701,22 +198718,51 @@ class OfficialRenderer extends Renderer {
     this.setAscendancy('');
   }
 
+  getAscendancies(className) {
+    const cls = this.raw?.classes?.find(c => c.name.toLowerCase() === String(className || '').toLowerCase());
+    return (cls?.ascendancies || []).filter(a => a && a.name);
+  }
+
   // Węzły wybranej ascendancji przenosimy do środka, pozostałe ukrywamy.
   setAscendancy(id) {
-    this.asc = id;
+    const prevAsc = this.asc || '';
+    this.asc = id || '';
+    let ascStart = null;
     const mine = [];
-    for (const n of Object.values(this.graph.nodes)) {
-      const own = this.raw.nodes[n.key]?.ascendancyId;
+    let removedOtherAsc = false;
+    for (const n of this._nodes) {
+      const rn = this.raw.nodes[n.key];
+      const own = rn?.ascendancyId;
       [n.x, n.y] = this.home.get(n.key);
-      n.hidden = n.key === 'root' || (own && own !== id);
-      if (own && own === id) mine.push(n);
+      n.hidden = n.key === 'root' || (own && own !== this.asc);
+      if (own && own === this.asc) {
+        mine.push(n);
+        if (rn.isAscendancyStart) ascStart = n;
+      }
+      if (prevAsc !== this.asc && own && own !== this.asc && this.graph.selected.has(n.key)) {
+        this.graph.selected.delete(n.key);
+        removedOtherAsc = true;
+      }
     }
+    this.graph.setActiveAscStart(ascStart ? ascStart.key : null);
+    this._ascOffset = { x: 0, y: 0 };
+    this._ascScale = 1;
     if (mine.length) {
       const mid = k => (Math.min(...mine.map(n => n[k])) + Math.max(...mine.map(n => n[k]))) / 2;
       const cx = mid('x'), cy = mid('y');
+      this._ascOffset = { x: cx, y: cy };
       mine.forEach(n => { n.x -= cx; n.y -= cy; });
+      const maxR = Math.max(...mine.map(n => Math.hypot(n.x, n.y)));
+      if (maxR > 1220) {
+        this._ascScale = 1220 / maxR;
+        mine.forEach(n => { n.x *= this._ascScale; n.y *= this._ascScale; });
+      }
     }
     this._buildEdgeCache();
+    if (removedOtherAsc) {
+      this.graph.selectionChanged();
+      this.onSelectionChange?.();
+    }
     this.requestDraw();
   }
 
@@ -198773,9 +198819,9 @@ class OfficialRenderer extends Renderer {
     }
 
     this.drawEdges(c, '', v);
-    if (vl < 1350 && vr > -1350 && vt < 1350 && vb > -1350) {
+    if (vl < 1500 && vr > -1500 && vt < 1500 && vb > -1500) {
       if (this.atlases && this.art?.frame) {
-        this._drawSpriteFrame(this.art, this.art.frame, 0, 0, 2650);
+        this._drawSpriteFrame(this.art, this.art.frame, 0, 0, 2920);
         const atGroup = this.atlases[3];
         this._drawSpriteFrame(atGroup, atGroup.frames['startNode:MainCircle']?.frame, 0, 0);
       } else {
@@ -198799,7 +198845,7 @@ class OfficialRenderer extends Renderer {
 
     if (this.asc) {
       c.fillStyle = 'rgba(0,0,0,.65)';
-      c.beginPath(); c.arc(0, 0, 1300, 0, Math.PI * 2); c.fill();
+      c.beginPath(); c.arc(0, 0, 1430, 0, Math.PI * 2); c.fill();
       this.drawEdges(c, this.asc, v);
     }
     for (let i = 0; i < this._skillNodes.length; i++) {
@@ -198834,7 +198880,8 @@ class OfficialRenderer extends Renderer {
   drawEdges(c, ascId, v) {
     const sel = this.graph.selected;
     const startK = this.graph.activeStartKey;
-    const isEdgeOn = (f, t) => sel.size > 0 && (sel.has(f) || f === startK) && (sel.has(t) || t === startK) && (sel.has(f) || sel.has(t));
+    const ascStartK = this.graph.activeAscStartKey;
+    const isEdgeOn = (f, t) => sel.size > 0 && (sel.has(f) || f === startK || f === ascStartK) && (sel.has(t) || t === startK || t === ascStartK) && (sel.has(f) || sel.has(t));
     const vl = v.l, vr = v.r, vt = v.t, vb = v.b;
     c.lineCap = 'round';
 
@@ -199037,7 +199084,8 @@ const I18N = {
     pasteBtn: 'Wklej kod', pastePrompt: 'Wklej kod buildu lub cały link (?b=...):', invalidCode: 'Nieprawidłowy kod lub link buildu.',
     summaryTitle: 'Podsumowanie buildu', points: 'Punkty:', level: 'Poziom:', clear: 'Wyczyść',
     copyLink: 'Kopiuj link', copyCode: 'Kopiuj kod', copiedLink: 'Skopiowano link!', copiedCode: 'Skopiowano kod!',
-    questPts: 'z zadań', noStats: 'Brak modyfikatorów liczbowych'
+    questPts: 'z zadań', noStats: 'Brak modyfikatorów liczbowych',
+    ascNone: '— Ascendancja —', ascLabel: 'Ascendancja:'
   },
   en: {
     zoomHint: 'Ctrl + Scroll to Zoom',
@@ -199045,7 +199093,8 @@ const I18N = {
     pasteBtn: 'Paste code', pastePrompt: 'Paste build code or full link (?b=...):', invalidCode: 'Invalid build code or link.',
     summaryTitle: 'Build Summary', points: 'Points:', level: 'Level:', clear: 'Clear',
     copyLink: 'Copy link', copyCode: 'Copy code', copiedLink: 'Link copied!', copiedCode: 'Code copied!',
-    questPts: 'from quests', noStats: 'No numeric modifiers'
+    questPts: 'from quests', noStats: 'No numeric modifiers',
+    ascNone: '— Ascendancy —', ascLabel: 'Ascendancy:'
   },
   de: {
     zoomHint: 'Strg + Scrollen zum Zoomen',
@@ -199053,7 +199102,8 @@ const I18N = {
     pasteBtn: 'Code einfügen', pastePrompt: 'Build-Code oder Link (?b=...) einfügen:', invalidCode: 'Ungültiger Build-Code oder Link.',
     summaryTitle: 'Build-Übersicht', points: 'Punkte:', level: 'Stufe:', clear: 'Leeren',
     copyLink: 'Link kopieren', copyCode: 'Code kopieren', copiedLink: 'Link kopiert!', copiedCode: 'Code kopiert!',
-    questPts: 'aus Quests', noStats: 'Keine numerischen Modifikatoren'
+    questPts: 'aus Quests', noStats: 'Keine numerischen Modifikatoren',
+    ascNone: '— Aszendenz —', ascLabel: 'Aszendenz:'
   },
   fr: {
     zoomHint: 'Ctrl + Molette pour zoomer',
@@ -199061,7 +199111,8 @@ const I18N = {
     pasteBtn: 'Coller le code', pastePrompt: 'Collez le code du build ou le lien (?b=...) :', invalidCode: 'Code ou lien de build invalide.',
     summaryTitle: 'Résumé du build', points: 'Points :', level: 'Niveau :', clear: 'Effacer',
     copyLink: 'Copier le lien', copyCode: 'Copier le code', copiedLink: 'Lien copié !', copiedCode: 'Code copié !',
-    questPts: 'des quêtes', noStats: 'Aucun modificateur numérique'
+    questPts: 'des quêtes', noStats: 'Aucun modificateur numérique',
+    ascNone: '— Ascendance —', ascLabel: 'Ascendance :'
   },
   es: {
     zoomHint: 'Ctrl + Rueda para hacer zoom',
@@ -199069,7 +199120,8 @@ const I18N = {
     pasteBtn: 'Pegar código', pastePrompt: 'Pega el código de la build o el enlace (?b=...):', invalidCode: 'Código o enlace de build no válido.',
     summaryTitle: 'Resumen del build', points: 'Puntos:', level: 'Nivel:', clear: 'Limpiar',
     copyLink: 'Copiar enlace', copyCode: 'Copiar código', copiedLink: '¡Enlace copiado!', copiedCode: '¡Código copiado!',
-    questPts: 'de misiones', noStats: 'Sin modificadores numéricos'
+    questPts: 'de misiones', noStats: 'Sin modificadores numéricos',
+    ascNone: '— Ascendencia —', ascLabel: 'Ascendencia:'
   }
 };
 
@@ -199091,6 +199143,11 @@ function setLanguage(lang) {
   if (el('hud-clear-btn')) el('hud-clear-btn').textContent = t('clear');
   if (el('hud-copy-link')) el('hud-copy-link').textContent = t('copyLink');
   if (el('hud-copy-code')) el('hud-copy-code').textContent = t('copyCode');
+  if (el('hud-asc-label')) el('hud-asc-label').textContent = t('ascLabel');
+  const ascSel = el('hud-asc-select');
+  if (ascSel && ascSel.options.length > 0 && ascSel.options[0].value === '') {
+    ascSel.options[0].textContent = t('ascNone');
+  }
   const titleEl = document.querySelector('.hud-summary-title');
   if (titleEl) titleEl.textContent = t('summaryTitle');
   const metaSpans = document.querySelectorAll('.hud-summary-meta > span');
@@ -199211,7 +199268,7 @@ function initUI() {
   el('btn-clear').addEventListener('click', clearSelection);
   el('hud-clear-btn').addEventListener('click', clearSelection);
   el('hud-copy-link').addEventListener('click', () => copyText(getShareUrl(), el('hud-copy-link'), t('copiedLink')));
-  el('hud-copy-code').addEventListener('click', () => copyText(encodeBuild(renderer.activeClass || 'Monk', [...graph.selected]), el('hud-copy-code'), t('copiedCode')));
+  el('hud-copy-code').addEventListener('click', () => copyText(encodeBuild(renderer.activeClass || 'Monk', renderer.asc || '', [...graph.selected]), el('hud-copy-code'), t('copiedCode')));
   el('hud-paste-btn').addEventListener('click', async () => {
     const input = window.prompt(t('pastePrompt'));
     if (!input || !input.trim()) return;
@@ -199237,16 +199294,33 @@ function initUI() {
     renderer.draw();
   });
 
-  // Selektor klasy (panel boczny + HUD) - zmienia tło i punkt startowy.
+  // Selektor klasy i ascendancji (panel boczny + HUD) - zmienia tło, punkt startowy i drzewo ascendancji.
+  const populateAscendancies = (className) => {
+    const ascSel = el('hud-asc-select');
+    if (!ascSel || !renderer?.getAscendancies) return;
+    const list = renderer.getAscendancies(className);
+    ascSel.length = 0;
+    ascSel.add(new Option(t('ascNone'), ''));
+    list.forEach(a => ascSel.add(new Option(a.name, a.id)));
+  };
+
   const onClassChange = async (className) => {
     if (!className) return;
     if (el('class-select')) el('class-select').value = className.toLowerCase();
     if (el('hud-class-select')) el('hud-class-select').value = className.charAt(0).toUpperCase() + className.slice(1).toLowerCase();
     await renderer.setBackgroundClass(className);
+    populateAscendancies(className);
+    renderHudSummary();
     syncBuildUrl();
   };
   el('class-select').addEventListener('change', e => onClassChange(e.target.value));
   el('hud-class-select').addEventListener('change', e => onClassChange(e.target.value));
+  el('hud-asc-select').addEventListener('change', e => {
+    renderer.setAscendancy(e.target.value);
+    renderHudSummary();
+    syncBuildUrl();
+  });
+  populateAscendancies(renderer.activeClass || 'Monk');
 
   const tooltip = el('tooltip');
   let lastTooltipKey = null;
@@ -199334,24 +199408,43 @@ function aggregateStats(keys, graphObj) {
 function renderHudSummary() {
   const box = el('hud-summary');
   if (!box) return;
-  const pts = graph.selected.size;
-  if (!pts) {
+  let ptsMain = 0;
+  let ptsAsc = 0;
+  for (const k of graph.selected) {
+    if (renderer.raw?.nodes?.[k]?.ascendancyId) ptsAsc++;
+    else ptsMain++;
+  }
+  const hasAsc = !!(renderer && renderer.asc);
+  if (ptsMain === 0 && ptsAsc === 0 && !hasAsc) {
     box.style.display = 'none';
     return;
   }
   box.style.display = 'flex';
-  el('hud-points').textContent = pts;
-  el('hud-level').textContent = pts <= 99 ? String(pts + 1) : `100 (+${pts - 99} ${t('questPts')})`;
+  el('hud-points').textContent = ptsMain;
+  el('hud-level').textContent = ptsMain <= 99 ? String(ptsMain + 1) : `100 (+${ptsMain - 99} ${t('questPts')})`;
+  const ascWrap = el('hud-asc-wrap');
+  const ascPtsEl = el('hud-asc-points');
+  if (ascWrap && ascPtsEl) {
+    if (hasAsc || ptsAsc > 0) {
+      ascWrap.style.display = 'inline';
+      ascPtsEl.textContent = `${ptsAsc} / 8`;
+      ascPtsEl.style.color = ptsAsc > 8 ? '#f87171' : '#eed592';
+    } else {
+      ascWrap.style.display = 'none';
+    }
+  }
   const lines = aggregateStats([...graph.selected], graph);
   el('hud-stats-list').innerHTML = lines.length
     ? lines.map(l => `<li>${l}</li>`).join('')
     : `<li style="color:#94a3b8">${escapeHtml(t('noStats'))}</li>`;
 }
 
-function encodeBuild(className, keys) {
+function encodeBuild(className, ascId, keys) {
+  if (Array.isArray(ascId)) { keys = ascId; ascId = ''; }
   const cls = (className || 'Monk').trim();
-  const encodedKeys = keys.map(k => (/^\d+$/.test(k) ? Number(k).toString(36) : '_' + encodeURIComponent(k)));
-  const raw = [cls, ...encodedKeys].join('.');
+  const head = ascId ? `${cls}~${ascId}` : cls;
+  const encodedKeys = (keys || []).map(k => (/^\d+$/.test(k) ? Number(k).toString(36) : '_' + encodeURIComponent(k)));
+  const raw = [head, ...encodedKeys].join('.');
   return btoa(raw).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
@@ -199365,18 +199458,18 @@ function decodeBuild(input) {
   const raw = atob(padded);
   const parts = raw.split('.');
   if (!parts.length || !parts[0]) return null;
-  const className = parts[0];
+  const [className, ascId = ''] = parts[0].split('~');
   const keys = parts.slice(1).filter(Boolean).map(p => (
     p.startsWith('_') ? decodeURIComponent(p.slice(1)) : String(parseInt(p, 36))
   ));
-  return { className, keys };
+  return { className, ascId, keys };
 }
 
 function getShareUrl() {
-  const code = encodeBuild(renderer.activeClass || 'Monk', [...graph.selected]);
+  const code = encodeBuild(renderer.activeClass || 'Monk', renderer.asc || '', [...graph.selected]);
   try {
     const url = new URL(window.location.href);
-    if (graph.selected.size > 0) url.searchParams.set('b', code);
+    if (graph.selected.size > 0 || renderer.asc) url.searchParams.set('b', code);
     else url.searchParams.delete('b');
     return url.toString();
   } catch {
@@ -199387,8 +199480,8 @@ function getShareUrl() {
 function syncBuildUrl() {
   try {
     const url = new URL(window.location.href);
-    if (graph.selected.size > 0) {
-      url.searchParams.set('b', encodeBuild(renderer.activeClass || 'Monk', [...graph.selected]));
+    if (graph.selected.size > 0 || renderer.asc) {
+      url.searchParams.set('b', encodeBuild(renderer.activeClass || 'Monk', renderer.asc || '', [...graph.selected]));
     } else {
       url.searchParams.delete('b');
     }
@@ -199410,7 +199503,16 @@ async function applyBuildCode(input) {
     if (el('class-select')) el('class-select').value = parsed.className.toLowerCase();
     if (el('hud-class-select')) el('hud-class-select').value = parsed.className.charAt(0).toUpperCase() + parsed.className.slice(1).toLowerCase();
     await renderer.setBackgroundClass(parsed.className);
+    const ascSel = el('hud-asc-select');
+    if (ascSel && renderer.getAscendancies) {
+      const list = renderer.getAscendancies(parsed.className);
+      ascSel.length = 0;
+      ascSel.add(new Option(t('ascNone'), ''));
+      list.forEach(a => ascSel.add(new Option(a.name, a.id)));
+      ascSel.value = parsed.ascId || '';
+    }
   }
+  if (parsed.ascId) renderer.setAscendancy(parsed.ascId);
   graph.clearSelection();
   for (const k of parsed.keys) {
     if (graph.getNode(k)) graph.selected.add(k);

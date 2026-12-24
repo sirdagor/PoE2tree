@@ -28,6 +28,7 @@ export class SkillGraph {
     this.hovered = null;         // klucz pod myszką
     this.focused = null;         // klucz z wyników wyszukiwania
     this.activeStartKey = null;  // klucz punktu startowego wybranej klasy
+    this.activeAscStartKey = null; // klucz punktu startowego wybranej ascendancji
     this._startKeys = Object.keys(this.nodes).filter(k => this.nodes[k].group === 0 || this.nodes[k].type === 'classStart');
     this._startKeySet = new Set(this._startKeys);
   }
@@ -131,9 +132,10 @@ export class SkillGraph {
   findPathToTarget(target) {
     const tNode = this.nodes[target];
     if (!tNode || tNode.hidden || tNode.type === 'mastery' || target === 'root') return null;
-    if (target === this.activeStartKey) return null;
+    if (target === this.activeStartKey || target === this.activeAscStartKey) return null;
 
     const rootSet = new Set(this.activeStartKey ? [this.activeStartKey] : this._startKeys);
+    if (this.activeAscStartKey) rootSet.add(this.activeAscStartKey);
     for (const s of this.selected) rootSet.add(s);
     if (!rootSet.size) return [target];
 
@@ -168,11 +170,12 @@ export class SkillGraph {
   unallocate(target) {
     if (!this.selected.has(target)) return false;
     this.selected.delete(target);
-    const roots = this.activeStartKey ? [this.activeStartKey] : this._startKeys;
+    const roots = this.activeStartKey ? [this.activeStartKey] : [...this._startKeys];
+    if (this.activeAscStartKey) roots.push(this.activeAscStartKey);
     const reachable = new Set();
     const queue = [];
     for (const r of roots) {
-      if (r === this.activeStartKey || this.selected.has(r)) {
+      if (r === this.activeStartKey || r === this.activeAscStartKey || this.selected.has(r)) {
         reachable.add(r);
         queue.push(r);
       }
@@ -203,7 +206,7 @@ export class SkillGraph {
     const path = this.findPathToTarget(key);
     if (!path || !path.length) return false;
     for (const k of path) {
-      if (k !== this.activeStartKey) this.selected.add(k);
+      if (k !== this.activeStartKey && k !== this.activeAscStartKey) this.selected.add(k);
     }
     this.selectionChanged();
     return true;
@@ -240,11 +243,16 @@ export class SkillGraph {
     this.activeStartKey = key || null;
   }
 
-  /** Czy węzeł można obecnie przydzielić (sąsiaduje z wybranym lub ze startem aktywnej klasy). */
+  setActiveAscStart(key) {
+    this.activeAscStartKey = key || null;
+  }
+
+  /** Czy węzeł można obecnie przydzielić (sąsiaduje z wybranym lub ze startem aktywnej klasy/ascendancji). */
   canAllocate(key) {
     if (this.selected.has(key)) return false;
+    if (key === this.activeStartKey || key === this.activeAscStartKey) return false;
+    if (this.activeAscStartKey && this.adjacency.get(this.activeAscStartKey)?.has(key)) return true;
     if (this.activeStartKey) {
-      if (key === this.activeStartKey) return false;
       if (this.adjacency.get(this.activeStartKey)?.has(key)) return true;
     } else if (this._startKeySet.has(key)) {
       return true;

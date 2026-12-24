@@ -130,16 +130,20 @@ export class OfficialRenderer extends Renderer {
       this.graph.adjacency.get(from)?.add(to);
       this.graph.adjacency.get(to)?.add(from);
 
+      const ox = ra.ascendancyId ? (this._ascOffset?.x || 0) : 0;
+      const oy = ra.ascendancyId ? (this._ascOffset?.y || 0) : 0;
+      const ascS = ra.ascendancyId ? (this._ascScale || 1) : 1;
+
       let center = null;
       if (orbit && (orbitX || orbitY)) {
-        center = [orbitX, orbitY];
+        center = [(orbitX - ox) * ascS, (orbitY - oy) * ascS];
       } else {
-        const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy), r = R[Math.abs(orbit)];
+        const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy), r = R[Math.abs(orbit)] * ascS;
         if (r && d < r * 2) {
           const p = Math.sqrt(r * r - d * d / 4) * Math.sign(orbit);
           center = [a.x + dx / 2 + p * dy / d, a.y + dy / 2 - p * dx / d];
-        } else if (!orbit && ra.group === rb.group && ra.orbit === rb.orbit && ra.orbit && !ra.ascendancyId) {
-          center = [G[ra.group].x, G[ra.group].y];
+        } else if (!orbit && ra.group === rb.group && ra.orbit === rb.orbit && ra.orbit) {
+          center = [(G[ra.group].x - ox) * ascS, (G[ra.group].y - oy) * ascS];
         }
       }
 
@@ -213,22 +217,51 @@ export class OfficialRenderer extends Renderer {
     this.setAscendancy('');
   }
 
+  getAscendancies(className) {
+    const cls = this.raw?.classes?.find(c => c.name.toLowerCase() === String(className || '').toLowerCase());
+    return (cls?.ascendancies || []).filter(a => a && a.name);
+  }
+
   // Węzły wybranej ascendancji przenosimy do środka, pozostałe ukrywamy.
   setAscendancy(id) {
-    this.asc = id;
+    const prevAsc = this.asc || '';
+    this.asc = id || '';
+    let ascStart = null;
     const mine = [];
-    for (const n of Object.values(this.graph.nodes)) {
-      const own = this.raw.nodes[n.key]?.ascendancyId;
+    let removedOtherAsc = false;
+    for (const n of this._nodes) {
+      const rn = this.raw.nodes[n.key];
+      const own = rn?.ascendancyId;
       [n.x, n.y] = this.home.get(n.key);
-      n.hidden = n.key === 'root' || (own && own !== id);
-      if (own && own === id) mine.push(n);
+      n.hidden = n.key === 'root' || (own && own !== this.asc);
+      if (own && own === this.asc) {
+        mine.push(n);
+        if (rn.isAscendancyStart) ascStart = n;
+      }
+      if (prevAsc !== this.asc && own && own !== this.asc && this.graph.selected.has(n.key)) {
+        this.graph.selected.delete(n.key);
+        removedOtherAsc = true;
+      }
     }
+    this.graph.setActiveAscStart(ascStart ? ascStart.key : null);
+    this._ascOffset = { x: 0, y: 0 };
+    this._ascScale = 1;
     if (mine.length) {
       const mid = k => (Math.min(...mine.map(n => n[k])) + Math.max(...mine.map(n => n[k]))) / 2;
       const cx = mid('x'), cy = mid('y');
+      this._ascOffset = { x: cx, y: cy };
       mine.forEach(n => { n.x -= cx; n.y -= cy; });
+      const maxR = Math.max(...mine.map(n => Math.hypot(n.x, n.y)));
+      if (maxR > 1220) {
+        this._ascScale = 1220 / maxR;
+        mine.forEach(n => { n.x *= this._ascScale; n.y *= this._ascScale; });
+      }
     }
     this._buildEdgeCache();
+    if (removedOtherAsc) {
+      this.graph.selectionChanged();
+      this.onSelectionChange?.();
+    }
     this.requestDraw();
   }
 
@@ -285,9 +318,9 @@ export class OfficialRenderer extends Renderer {
     }
 
     this.drawEdges(c, '', v);
-    if (vl < 1350 && vr > -1350 && vt < 1350 && vb > -1350) {
+    if (vl < 1500 && vr > -1500 && vt < 1500 && vb > -1500) {
       if (this.atlases && this.art?.frame) {
-        this._drawSpriteFrame(this.art, this.art.frame, 0, 0, 2650);
+        this._drawSpriteFrame(this.art, this.art.frame, 0, 0, 2920);
         const atGroup = this.atlases[3];
         this._drawSpriteFrame(atGroup, atGroup.frames['startNode:MainCircle']?.frame, 0, 0);
       } else {
@@ -311,7 +344,7 @@ export class OfficialRenderer extends Renderer {
 
     if (this.asc) {
       c.fillStyle = 'rgba(0,0,0,.65)';
-      c.beginPath(); c.arc(0, 0, 1300, 0, Math.PI * 2); c.fill();
+      c.beginPath(); c.arc(0, 0, 1430, 0, Math.PI * 2); c.fill();
       this.drawEdges(c, this.asc, v);
     }
     for (let i = 0; i < this._skillNodes.length; i++) {
@@ -346,7 +379,8 @@ export class OfficialRenderer extends Renderer {
   drawEdges(c, ascId, v) {
     const sel = this.graph.selected;
     const startK = this.graph.activeStartKey;
-    const isEdgeOn = (f, t) => sel.size > 0 && (sel.has(f) || f === startK) && (sel.has(t) || t === startK) && (sel.has(f) || sel.has(t));
+    const ascStartK = this.graph.activeAscStartKey;
+    const isEdgeOn = (f, t) => sel.size > 0 && (sel.has(f) || f === startK || f === ascStartK) && (sel.has(t) || t === startK || t === ascStartK) && (sel.has(f) || sel.has(t));
     const vl = v.l, vr = v.r, vt = v.t, vb = v.b;
     c.lineCap = 'round';
 

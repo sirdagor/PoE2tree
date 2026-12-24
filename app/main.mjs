@@ -18,7 +18,8 @@ const I18N = {
     pasteBtn: 'Wklej kod', pastePrompt: 'Wklej kod buildu lub cały link (?b=...):', invalidCode: 'Nieprawidłowy kod lub link buildu.',
     summaryTitle: 'Podsumowanie buildu', points: 'Punkty:', level: 'Poziom:', clear: 'Wyczyść',
     copyLink: 'Kopiuj link', copyCode: 'Kopiuj kod', copiedLink: 'Skopiowano link!', copiedCode: 'Skopiowano kod!',
-    questPts: 'z zadań', noStats: 'Brak modyfikatorów liczbowych'
+    questPts: 'z zadań', noStats: 'Brak modyfikatorów liczbowych',
+    ascNone: '— Ascendancja —', ascLabel: 'Ascendancja:'
   },
   en: {
     zoomHint: 'Ctrl + Scroll to Zoom',
@@ -26,7 +27,8 @@ const I18N = {
     pasteBtn: 'Paste code', pastePrompt: 'Paste build code or full link (?b=...):', invalidCode: 'Invalid build code or link.',
     summaryTitle: 'Build Summary', points: 'Points:', level: 'Level:', clear: 'Clear',
     copyLink: 'Copy link', copyCode: 'Copy code', copiedLink: 'Link copied!', copiedCode: 'Code copied!',
-    questPts: 'from quests', noStats: 'No numeric modifiers'
+    questPts: 'from quests', noStats: 'No numeric modifiers',
+    ascNone: '— Ascendancy —', ascLabel: 'Ascendancy:'
   },
   de: {
     zoomHint: 'Strg + Scrollen zum Zoomen',
@@ -34,7 +36,8 @@ const I18N = {
     pasteBtn: 'Code einfügen', pastePrompt: 'Build-Code oder Link (?b=...) einfügen:', invalidCode: 'Ungültiger Build-Code oder Link.',
     summaryTitle: 'Build-Übersicht', points: 'Punkte:', level: 'Stufe:', clear: 'Leeren',
     copyLink: 'Link kopieren', copyCode: 'Code kopieren', copiedLink: 'Link kopiert!', copiedCode: 'Code kopiert!',
-    questPts: 'aus Quests', noStats: 'Keine numerischen Modifikatoren'
+    questPts: 'aus Quests', noStats: 'Keine numerischen Modifikatoren',
+    ascNone: '— Aszendenz —', ascLabel: 'Aszendenz:'
   },
   fr: {
     zoomHint: 'Ctrl + Molette pour zoomer',
@@ -42,7 +45,8 @@ const I18N = {
     pasteBtn: 'Coller le code', pastePrompt: 'Collez le code du build ou le lien (?b=...) :', invalidCode: 'Code ou lien de build invalide.',
     summaryTitle: 'Résumé du build', points: 'Points :', level: 'Niveau :', clear: 'Effacer',
     copyLink: 'Copier le lien', copyCode: 'Copier le code', copiedLink: 'Lien copié !', copiedCode: 'Code copié !',
-    questPts: 'des quêtes', noStats: 'Aucun modificateur numérique'
+    questPts: 'des quêtes', noStats: 'Aucun modificateur numérique',
+    ascNone: '— Ascendance —', ascLabel: 'Ascendance :'
   },
   es: {
     zoomHint: 'Ctrl + Rueda para hacer zoom',
@@ -50,7 +54,8 @@ const I18N = {
     pasteBtn: 'Pegar código', pastePrompt: 'Pega el código de la build o el enlace (?b=...):', invalidCode: 'Código o enlace de build no válido.',
     summaryTitle: 'Resumen del build', points: 'Puntos:', level: 'Nivel:', clear: 'Limpiar',
     copyLink: 'Copiar enlace', copyCode: 'Copiar código', copiedLink: '¡Enlace copiado!', copiedCode: '¡Código copiado!',
-    questPts: 'de misiones', noStats: 'Sin modificadores numéricos'
+    questPts: 'de misiones', noStats: 'Sin modificadores numéricos',
+    ascNone: '— Ascendencia —', ascLabel: 'Ascendencia:'
   }
 };
 
@@ -72,6 +77,11 @@ function setLanguage(lang) {
   if (el('hud-clear-btn')) el('hud-clear-btn').textContent = t('clear');
   if (el('hud-copy-link')) el('hud-copy-link').textContent = t('copyLink');
   if (el('hud-copy-code')) el('hud-copy-code').textContent = t('copyCode');
+  if (el('hud-asc-label')) el('hud-asc-label').textContent = t('ascLabel');
+  const ascSel = el('hud-asc-select');
+  if (ascSel && ascSel.options.length > 0 && ascSel.options[0].value === '') {
+    ascSel.options[0].textContent = t('ascNone');
+  }
   const titleEl = document.querySelector('.hud-summary-title');
   if (titleEl) titleEl.textContent = t('summaryTitle');
   const metaSpans = document.querySelectorAll('.hud-summary-meta > span');
@@ -192,7 +202,7 @@ function initUI() {
   el('btn-clear').addEventListener('click', clearSelection);
   el('hud-clear-btn').addEventListener('click', clearSelection);
   el('hud-copy-link').addEventListener('click', () => copyText(getShareUrl(), el('hud-copy-link'), t('copiedLink')));
-  el('hud-copy-code').addEventListener('click', () => copyText(encodeBuild(renderer.activeClass || 'Monk', [...graph.selected]), el('hud-copy-code'), t('copiedCode')));
+  el('hud-copy-code').addEventListener('click', () => copyText(encodeBuild(renderer.activeClass || 'Monk', renderer.asc || '', [...graph.selected]), el('hud-copy-code'), t('copiedCode')));
   el('hud-paste-btn').addEventListener('click', async () => {
     const input = window.prompt(t('pastePrompt'));
     if (!input || !input.trim()) return;
@@ -218,16 +228,33 @@ function initUI() {
     renderer.draw();
   });
 
-  // Selektor klasy (panel boczny + HUD) - zmienia tło i punkt startowy.
+  // Selektor klasy i ascendancji (panel boczny + HUD) - zmienia tło, punkt startowy i drzewo ascendancji.
+  const populateAscendancies = (className) => {
+    const ascSel = el('hud-asc-select');
+    if (!ascSel || !renderer?.getAscendancies) return;
+    const list = renderer.getAscendancies(className);
+    ascSel.length = 0;
+    ascSel.add(new Option(t('ascNone'), ''));
+    list.forEach(a => ascSel.add(new Option(a.name, a.id)));
+  };
+
   const onClassChange = async (className) => {
     if (!className) return;
     if (el('class-select')) el('class-select').value = className.toLowerCase();
     if (el('hud-class-select')) el('hud-class-select').value = className.charAt(0).toUpperCase() + className.slice(1).toLowerCase();
     await renderer.setBackgroundClass(className);
+    populateAscendancies(className);
+    renderHudSummary();
     syncBuildUrl();
   };
   el('class-select').addEventListener('change', e => onClassChange(e.target.value));
   el('hud-class-select').addEventListener('change', e => onClassChange(e.target.value));
+  el('hud-asc-select').addEventListener('change', e => {
+    renderer.setAscendancy(e.target.value);
+    renderHudSummary();
+    syncBuildUrl();
+  });
+  populateAscendancies(renderer.activeClass || 'Monk');
 
   const tooltip = el('tooltip');
   let lastTooltipKey = null;
@@ -315,24 +342,43 @@ function aggregateStats(keys, graphObj) {
 function renderHudSummary() {
   const box = el('hud-summary');
   if (!box) return;
-  const pts = graph.selected.size;
-  if (!pts) {
+  let ptsMain = 0;
+  let ptsAsc = 0;
+  for (const k of graph.selected) {
+    if (renderer.raw?.nodes?.[k]?.ascendancyId) ptsAsc++;
+    else ptsMain++;
+  }
+  const hasAsc = !!(renderer && renderer.asc);
+  if (ptsMain === 0 && ptsAsc === 0 && !hasAsc) {
     box.style.display = 'none';
     return;
   }
   box.style.display = 'flex';
-  el('hud-points').textContent = pts;
-  el('hud-level').textContent = pts <= 99 ? String(pts + 1) : `100 (+${pts - 99} ${t('questPts')})`;
+  el('hud-points').textContent = ptsMain;
+  el('hud-level').textContent = ptsMain <= 99 ? String(ptsMain + 1) : `100 (+${ptsMain - 99} ${t('questPts')})`;
+  const ascWrap = el('hud-asc-wrap');
+  const ascPtsEl = el('hud-asc-points');
+  if (ascWrap && ascPtsEl) {
+    if (hasAsc || ptsAsc > 0) {
+      ascWrap.style.display = 'inline';
+      ascPtsEl.textContent = `${ptsAsc} / 8`;
+      ascPtsEl.style.color = ptsAsc > 8 ? '#f87171' : '#eed592';
+    } else {
+      ascWrap.style.display = 'none';
+    }
+  }
   const lines = aggregateStats([...graph.selected], graph);
   el('hud-stats-list').innerHTML = lines.length
     ? lines.map(l => `<li>${l}</li>`).join('')
     : `<li style="color:#94a3b8">${escapeHtml(t('noStats'))}</li>`;
 }
 
-function encodeBuild(className, keys) {
+function encodeBuild(className, ascId, keys) {
+  if (Array.isArray(ascId)) { keys = ascId; ascId = ''; }
   const cls = (className || 'Monk').trim();
-  const encodedKeys = keys.map(k => (/^\d+$/.test(k) ? Number(k).toString(36) : '_' + encodeURIComponent(k)));
-  const raw = [cls, ...encodedKeys].join('.');
+  const head = ascId ? `${cls}~${ascId}` : cls;
+  const encodedKeys = (keys || []).map(k => (/^\d+$/.test(k) ? Number(k).toString(36) : '_' + encodeURIComponent(k)));
+  const raw = [head, ...encodedKeys].join('.');
   return btoa(raw).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
@@ -346,18 +392,18 @@ function decodeBuild(input) {
   const raw = atob(padded);
   const parts = raw.split('.');
   if (!parts.length || !parts[0]) return null;
-  const className = parts[0];
+  const [className, ascId = ''] = parts[0].split('~');
   const keys = parts.slice(1).filter(Boolean).map(p => (
     p.startsWith('_') ? decodeURIComponent(p.slice(1)) : String(parseInt(p, 36))
   ));
-  return { className, keys };
+  return { className, ascId, keys };
 }
 
 function getShareUrl() {
-  const code = encodeBuild(renderer.activeClass || 'Monk', [...graph.selected]);
+  const code = encodeBuild(renderer.activeClass || 'Monk', renderer.asc || '', [...graph.selected]);
   try {
     const url = new URL(window.location.href);
-    if (graph.selected.size > 0) url.searchParams.set('b', code);
+    if (graph.selected.size > 0 || renderer.asc) url.searchParams.set('b', code);
     else url.searchParams.delete('b');
     return url.toString();
   } catch {
@@ -368,8 +414,8 @@ function getShareUrl() {
 function syncBuildUrl() {
   try {
     const url = new URL(window.location.href);
-    if (graph.selected.size > 0) {
-      url.searchParams.set('b', encodeBuild(renderer.activeClass || 'Monk', [...graph.selected]));
+    if (graph.selected.size > 0 || renderer.asc) {
+      url.searchParams.set('b', encodeBuild(renderer.activeClass || 'Monk', renderer.asc || '', [...graph.selected]));
     } else {
       url.searchParams.delete('b');
     }
@@ -391,7 +437,16 @@ async function applyBuildCode(input) {
     if (el('class-select')) el('class-select').value = parsed.className.toLowerCase();
     if (el('hud-class-select')) el('hud-class-select').value = parsed.className.charAt(0).toUpperCase() + parsed.className.slice(1).toLowerCase();
     await renderer.setBackgroundClass(parsed.className);
+    const ascSel = el('hud-asc-select');
+    if (ascSel && renderer.getAscendancies) {
+      const list = renderer.getAscendancies(parsed.className);
+      ascSel.length = 0;
+      ascSel.add(new Option(t('ascNone'), ''));
+      list.forEach(a => ascSel.add(new Option(a.name, a.id)));
+      ascSel.value = parsed.ascId || '';
+    }
   }
+  if (parsed.ascId) renderer.setAscendancy(parsed.ascId);
   graph.clearSelection();
   for (const k of parsed.keys) {
     if (graph.getNode(k)) graph.selected.add(k);

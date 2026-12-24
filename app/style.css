@@ -158,8 +158,9 @@ body:not(.ui-open) .panel {
 .hud-summary-meta {
   margin-top: 3px;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   font-size: 12px;
   color: #cbd5e1;
 }

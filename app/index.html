@@ -162,6 +162,18 @@
     </div>
 
     <div id="tooltip" class="tooltip" style="display:none;"></div>
+
+    <div id="paste-modal" class="paste-modal" style="display:none;" role="dialog" aria-modal="true">
+      <div class="paste-modal-card">
+        <div id="paste-modal-title" class="paste-modal-title">Wklej kod buildu, link (?b=...), PoB2 lub JSON</div>
+        <textarea id="paste-modal-input" rows="5" placeholder="eNr... / https://.../?b=... / {...}"></textarea>
+        <div id="paste-modal-msg" class="paste-modal-msg"></div>
+        <div class="paste-modal-actions">
+          <button id="paste-modal-cancel" class="hud-clear-btn">Anuluj</button>
+          <button id="paste-modal-apply" class="hud-share-btn">Wczytaj</button>
+        </div>
+      </div>
+    </div>
   </main>
 
   <aside class="panel panel-right">

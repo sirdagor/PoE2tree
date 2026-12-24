@@ -20,7 +20,7 @@ const I18N = {
     summaryTitle: 'Podsumowanie buildu', points: 'Punkty:', level: 'Poziom:', clear: 'Wyczyść',
     copyLink: 'Kopiuj link', copyCode: 'Kopiuj kod', copiedLink: 'Skopiowano link!', copiedCode: 'Skopiowano kod!',
     questPts: 'z zadań', noStats: 'Brak modyfikatorów liczbowych',
-    ascNone: '— Ascendancja —', ascLabel: 'Ascendancja:'
+    ascNone: '— Ascendancja —', ascLabel: 'Ascendancja:', loadBtn: 'Wczytaj', cancelBtn: 'Anuluj'
   },
   en: {
     zoomHint: 'Ctrl + Scroll to Zoom',
@@ -30,7 +30,7 @@ const I18N = {
     summaryTitle: 'Build Summary', points: 'Points:', level: 'Level:', clear: 'Clear',
     copyLink: 'Copy link', copyCode: 'Copy code', copiedLink: 'Link copied!', copiedCode: 'Code copied!',
     questPts: 'from quests', noStats: 'No numeric modifiers',
-    ascNone: '— Ascendancy —', ascLabel: 'Ascendancy:'
+    ascNone: '— Ascendancy —', ascLabel: 'Ascendancy:', loadBtn: 'Load', cancelBtn: 'Cancel'
   },
   de: {
     zoomHint: 'Strg + Scrollen zum Zoomen',
@@ -40,7 +40,7 @@ const I18N = {
     summaryTitle: 'Build-Übersicht', points: 'Punkte:', level: 'Stufe:', clear: 'Leeren',
     copyLink: 'Link kopieren', copyCode: 'Code kopieren', copiedLink: 'Link kopiert!', copiedCode: 'Code kopiert!',
     questPts: 'aus Quests', noStats: 'Keine numerischen Modifikatoren',
-    ascNone: '— Aszendenz —', ascLabel: 'Aszendenz:'
+    ascNone: '— Aszendenz —', ascLabel: 'Aszendenz:', loadBtn: 'Laden', cancelBtn: 'Abbrechen'
   },
   fr: {
     zoomHint: 'Ctrl + Molette pour zoomer',
@@ -50,7 +50,7 @@ const I18N = {
     summaryTitle: 'Résumé du build', points: 'Points :', level: 'Niveau :', clear: 'Effacer',
     copyLink: 'Copier le lien', copyCode: 'Copier le code', copiedLink: 'Lien copié !', copiedCode: 'Code copié !',
     questPts: 'des quêtes', noStats: 'Aucun modificateur numérique',
-    ascNone: '— Ascendance —', ascLabel: 'Ascendance :'
+    ascNone: '— Ascendance —', ascLabel: 'Ascendance :', loadBtn: 'Charger', cancelBtn: 'Annuler'
   },
   es: {
     zoomHint: 'Ctrl + Rueda para hacer zoom',
@@ -60,7 +60,7 @@ const I18N = {
     summaryTitle: 'Resumen del build', points: 'Puntos:', level: 'Nivel:', clear: 'Limpiar',
     copyLink: 'Copiar enlace', copyCode: 'Copiar código', copiedLink: '¡Enlace copiado!', copiedCode: '¡Código copiado!',
     questPts: 'de misiones', noStats: 'Sin modificadores numéricos',
-    ascNone: '— Ascendencia —', ascLabel: 'Ascendencia:'
+    ascNone: '— Ascendencia —', ascLabel: 'Ascendencia:', loadBtn: 'Cargar', cancelBtn: 'Cancelar'
   }
 };
 
@@ -83,6 +83,9 @@ function setLanguage(lang) {
   if (el('hud-copy-link')) el('hud-copy-link').textContent = t('copyLink');
   if (el('hud-copy-code')) el('hud-copy-code').textContent = t('copyCode');
   if (el('hud-asc-label')) el('hud-asc-label').textContent = t('ascLabel');
+  if (el('paste-modal-title')) el('paste-modal-title').textContent = t('pastePrompt');
+  if (el('paste-modal-apply')) el('paste-modal-apply').textContent = t('loadBtn');
+  if (el('paste-modal-cancel')) el('paste-modal-cancel').textContent = t('cancelBtn');
   const ascSel = el('hud-asc-select');
   if (ascSel && ascSel.options.length > 0 && ascSel.options[0].value === '') {
     ascSel.options[0].textContent = t('ascNone');
@@ -208,16 +211,32 @@ function initUI() {
   el('hud-clear-btn').addEventListener('click', clearSelection);
   el('hud-copy-link').addEventListener('click', () => copyText(getShareUrl(), el('hud-copy-link'), t('copiedLink')));
   el('hud-copy-code').addEventListener('click', () => copyText(encodeBuild(renderer.activeClass || 'Monk', renderer.asc || '', [...graph.selected]), el('hud-copy-code'), t('copiedCode')));
-  el('hud-paste-btn').addEventListener('click', async () => {
-    const input = window.prompt(t('pastePrompt'));
-    if (!input || !input.trim()) return;
-    const trimmed = input.trim();
+  const pasteModal = el('paste-modal');
+  const pasteInput = el('paste-modal-input');
+  const pasteMsg = el('paste-modal-msg');
+  const closePasteModal = () => { if (pasteModal) pasteModal.style.display = 'none'; };
+
+  el('hud-paste-btn').addEventListener('click', () => {
+    pasteInput.value = '';
+    pasteMsg.textContent = '';
+    pasteModal.style.display = 'flex';
+    setTimeout(() => pasteInput.focus(), 20);
+  });
+  el('paste-modal-cancel').addEventListener('click', closePasteModal);
+  pasteModal.addEventListener('click', (e) => { if (e.target === pasteModal) closePasteModal(); });
+  el('paste-modal-apply').addEventListener('click', async () => {
+    const trimmed = pasteInput.value.trim();
+    if (!trimmed) return;
     if (/poe\.ninja\/poe2\/profile\//i.test(trimmed)) {
-      window.alert(t('poeNinjaCors'));
+      pasteMsg.textContent = t('poeNinjaCors');
       return;
     }
     const ok = await applyBuildCode(trimmed);
-    if (!ok) window.alert(t('invalidCode'));
+    if (!ok) {
+      pasteMsg.textContent = t('invalidCode');
+      return;
+    }
+    closePasteModal();
   });
   document.querySelectorAll('.lang-btn').forEach(btn => {
     btn.addEventListener('click', () => setLanguage(btn.dataset.lang));
@@ -401,7 +420,7 @@ function decodeBuild(input) {
   const padded = b64 + '==='.slice((b64.length + 3) % 4);
   const raw = atob(padded);
   const parts = raw.split('.');
-  if (!parts.length || !parts[0]) return null;
+  if (parts.length < 2 || !/^[A-Za-z]{3,20}$/.test(parts[0].split('~')[0])) return null;
   const [className, ascId = ''] = parts[0].split('~');
   const keys = parts.slice(1).filter(Boolean).map(p => (
     p.startsWith('_') ? decodeURIComponent(p.slice(1)) : String(parseInt(p, 36))
@@ -438,17 +457,17 @@ function syncBuildUrl() {
 async function decodePoB2(input) {
   let xmlText = String(input || '').trim();
   if (!xmlText.startsWith('<')) {
-    const b64 = xmlText.replace(/-/g, '+').replace(/_/g, '/');
+    const b64 = xmlText.replace(/\s+/g, '').replace(/-/g, '+').replace(/_/g, '/');
     const padded = b64 + '==='.slice((b64.length + 3) % 4);
     const bin = atob(padded);
     const bytes = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
     if (typeof DecompressionStream === 'undefined') return null;
-    const ds = new DecompressionStream('deflate');
-    const writer = ds.writable.getWriter();
-    writer.write(bytes);
-    writer.close();
-    xmlText = await new Response(ds.readable).text();
+    try {
+      xmlText = await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate'))).text();
+    } catch {
+      xmlText = await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
+    }
   }
   if (!xmlText.includes('<PathOfBuilding')) return null;
   const doc = new DOMParser().parseFromString(xmlText, 'text/xml');
@@ -459,7 +478,7 @@ async function decodePoB2(input) {
     const cid = Number(specEl.getAttribute('classId'));
     className = renderer.raw?.classes?.[cid]?.name || '';
   }
-  const ascId = buildEl?.getAttribute('ascendClassName') || '';
+  const ascId = specEl?.getAttribute('ascendancyInternalId') || buildEl?.getAttribute('ascendClassName') || '';
   const rawNodes = specEl?.getAttribute('nodes') || '';
   const keys = rawNodes.split(',').map(s => s.trim()).filter(Boolean);
   return { className, ascId, keys };

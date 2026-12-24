@@ -198792,7 +198792,7 @@ class OfficialRenderer extends Renderer {
   }
 
   _drawImpl() {
-    if (!this.raw) return;
+    if (!this.raw || !this._masteryNodes || !this._skillNodes || !this._edgeCache) return;
     const c = this.ctx, sel = this.graph.selected;
     c.setTransform(1, 0, 0, 1, 0, 0);
     c.fillStyle = '#000';
@@ -199081,7 +199081,8 @@ const I18N = {
   pl: {
     zoomHint: 'Ctrl + Kółko myszy = Zoom',
     zoomIn: 'Powiększ (+)', zoomOut: 'Pomniejsz (-)', center: 'Wyśrodkuj widok', fullscreen: 'Pełny ekran',
-    pasteBtn: 'Wklej kod', pastePrompt: 'Wklej kod buildu lub cały link (?b=...):', invalidCode: 'Nieprawidłowy kod lub link buildu.',
+    pasteBtn: 'Wklej kod', pastePrompt: 'Wklej kod buildu, link (?b=...), kod PoB2 (Copy PoB z poe.ninja) lub JSON:', invalidCode: 'Nieprawidłowy kod, link lub JSON buildu.',
+    poeNinjaCors: 'poe.ninja blokuje bezpośrednie pobieranie danych z przeglądarki (CORS / zamknięte API).\n\nAby wczytać tę postać:\n1. Otwórz stronę postaci na poe.ninja\n2. Kliknij "Copy PoB" (lub skopiuj JSON postaci)\n3. Wklej skopiowany kod tutaj w "Wklej kod".',
     summaryTitle: 'Podsumowanie buildu', points: 'Punkty:', level: 'Poziom:', clear: 'Wyczyść',
     copyLink: 'Kopiuj link', copyCode: 'Kopiuj kod', copiedLink: 'Skopiowano link!', copiedCode: 'Skopiowano kod!',
     questPts: 'z zadań', noStats: 'Brak modyfikatorów liczbowych',
@@ -199090,7 +199091,8 @@ const I18N = {
   en: {
     zoomHint: 'Ctrl + Scroll to Zoom',
     zoomIn: 'Zoom In (+)', zoomOut: 'Zoom Out (-)', center: 'Center View', fullscreen: 'Fullscreen',
-    pasteBtn: 'Paste code', pastePrompt: 'Paste build code or full link (?b=...):', invalidCode: 'Invalid build code or link.',
+    pasteBtn: 'Paste code', pastePrompt: 'Paste build code, link (?b=...), PoB2 code (Copy PoB from poe.ninja), or JSON:', invalidCode: 'Invalid build code, link, or JSON.',
+    poeNinjaCors: 'poe.ninja blocks direct character fetching from browsers (CORS / private API).\n\nTo import this character:\n1. Open the character page on poe.ninja\n2. Click "Copy PoB" (or copy the character JSON)\n3. Paste the copied code here in "Paste code".',
     summaryTitle: 'Build Summary', points: 'Points:', level: 'Level:', clear: 'Clear',
     copyLink: 'Copy link', copyCode: 'Copy code', copiedLink: 'Link copied!', copiedCode: 'Code copied!',
     questPts: 'from quests', noStats: 'No numeric modifiers',
@@ -199099,7 +199101,8 @@ const I18N = {
   de: {
     zoomHint: 'Strg + Scrollen zum Zoomen',
     zoomIn: 'Vergrößern (+)', zoomOut: 'Verkleinern (-)', center: 'Ansicht zentrieren', fullscreen: 'Vollbild',
-    pasteBtn: 'Code einfügen', pastePrompt: 'Build-Code oder Link (?b=...) einfügen:', invalidCode: 'Ungültiger Build-Code oder Link.',
+    pasteBtn: 'Code einfügen', pastePrompt: 'Build-Code, Link (?b=...), PoB2-Code (Copy PoB von poe.ninja) oder JSON einfügen:', invalidCode: 'Ungültiger Build-Code, Link oder JSON.',
+    poeNinjaCors: 'poe.ninja blockiert direkten Browser-Abruf (CORS / internes API).\n\nSo importierst du den Charakter:\n1. Öffne die Charakterseite auf poe.ninja\n2. Klicke auf "Copy PoB"\n3. Füge den kopierten Code hier ein.',
     summaryTitle: 'Build-Übersicht', points: 'Punkte:', level: 'Stufe:', clear: 'Leeren',
     copyLink: 'Link kopieren', copyCode: 'Code kopieren', copiedLink: 'Link kopiert!', copiedCode: 'Code kopiert!',
     questPts: 'aus Quests', noStats: 'Keine numerischen Modifikatoren',
@@ -199108,7 +199111,8 @@ const I18N = {
   fr: {
     zoomHint: 'Ctrl + Molette pour zoomer',
     zoomIn: 'Zoomer (+)', zoomOut: 'Dézoomer (-)', center: 'Centrer la vue', fullscreen: 'Plein écran',
-    pasteBtn: 'Coller le code', pastePrompt: 'Collez le code du build ou le lien (?b=...) :', invalidCode: 'Code ou lien de build invalide.',
+    pasteBtn: 'Coller le code', pastePrompt: 'Collez le code du build, lien (?b=...), code PoB2 (Copy PoB de poe.ninja) ou JSON :', invalidCode: 'Code, lien ou JSON de build invalide.',
+    poeNinjaCors: 'poe.ninja bloque la récupération directe depuis le navigateur (CORS / API interne).\n\nPour importer ce personnage :\n1. Ouvrez la page du personnage sur poe.ninja\n2. Cliquez sur "Copy PoB"\n3. Collez le code copié ici.',
     summaryTitle: 'Résumé du build', points: 'Points :', level: 'Niveau :', clear: 'Effacer',
     copyLink: 'Copier le lien', copyCode: 'Copier le code', copiedLink: 'Lien copié !', copiedCode: 'Code copié !',
     questPts: 'des quêtes', noStats: 'Aucun modificateur numérique',
@@ -199117,7 +199121,8 @@ const I18N = {
   es: {
     zoomHint: 'Ctrl + Rueda para hacer zoom',
     zoomIn: 'Acercar (+)', zoomOut: 'Alejar (-)', center: 'Centrar vista', fullscreen: 'Pantalla completa',
-    pasteBtn: 'Pegar código', pastePrompt: 'Pega el código de la build o el enlace (?b=...):', invalidCode: 'Código o enlace de build no válido.',
+    pasteBtn: 'Pegar código', pastePrompt: 'Pega el código de la build, enlace (?b=...), código PoB2 (Copy PoB de poe.ninja) o JSON:', invalidCode: 'Código, enlace o JSON de build no válido.',
+    poeNinjaCors: 'poe.ninja bloquea la descarga directa desde el navegador (CORS / API interna).\n\nPara importar este personaje:\n1. Abre la página del personaje en poe.ninja\n2. Haz clic en "Copy PoB"\n3. Pega el código copiado aquí.',
     summaryTitle: 'Resumen del build', points: 'Puntos:', level: 'Nivel:', clear: 'Limpiar',
     copyLink: 'Copiar enlace', copyCode: 'Copiar código', copiedLink: '¡Enlace copiado!', copiedCode: '¡Código copiado!',
     questPts: 'de misiones', noStats: 'Sin modificadores numéricos',
@@ -199272,7 +199277,12 @@ function initUI() {
   el('hud-paste-btn').addEventListener('click', async () => {
     const input = window.prompt(t('pastePrompt'));
     if (!input || !input.trim()) return;
-    const ok = await applyBuildCode(input.trim());
+    const trimmed = input.trim();
+    if (/poe\.ninja\/poe2\/profile\//i.test(trimmed)) {
+      window.alert(t('poeNinjaCors'));
+      return;
+    }
+    const ok = await applyBuildCode(trimmed);
     if (!ok) window.alert(t('invalidCode'));
   });
   document.querySelectorAll('.lang-btn').forEach(btn => {
@@ -199491,14 +199501,72 @@ function syncBuildUrl() {
   }
 }
 
+async function decodePoB2(input) {
+  let xmlText = String(input || '').trim();
+  if (!xmlText.startsWith('<')) {
+    const b64 = xmlText.replace(/-/g, '+').replace(/_/g, '/');
+    const padded = b64 + '==='.slice((b64.length + 3) % 4);
+    const bin = atob(padded);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    if (typeof DecompressionStream === 'undefined') return null;
+    const ds = new DecompressionStream('deflate');
+    const writer = ds.writable.getWriter();
+    writer.write(bytes);
+    writer.close();
+    xmlText = await new Response(ds.readable).text();
+  }
+  if (!xmlText.includes('<PathOfBuilding')) return null;
+  const doc = new DOMParser().parseFromString(xmlText, 'text/xml');
+  const buildEl = doc.querySelector('Build');
+  const specEl = doc.querySelector('Tree > Spec');
+  let className = buildEl?.getAttribute('className') || '';
+  if (!className && specEl?.getAttribute('classId') != null) {
+    const cid = Number(specEl.getAttribute('classId'));
+    className = renderer.raw?.classes?.[cid]?.name || '';
+  }
+  const ascId = buildEl?.getAttribute('ascendClassName') || '';
+  const rawNodes = specEl?.getAttribute('nodes') || '';
+  const keys = rawNodes.split(',').map(s => s.trim()).filter(Boolean);
+  return { className, ascId, keys };
+}
+
+function decodePoeNinjaJson(input) {
+  const txt = String(input || '').trim();
+  if (!txt.startsWith('{')) return null;
+  const data = JSON.parse(txt);
+  const rawNodes = data.passiveSelection || data.selectedKeys || data.nodes || [];
+  if (!Array.isArray(rawNodes)) return null;
+  let className = data.class || data.className || '';
+  if (typeof className === 'number') className = renderer.raw?.classes?.[className]?.name || '';
+  const ascId = data.ascendancy || data.ascendancyName || '';
+  return { className: String(className || ''), ascId: String(ascId || ''), keys: rawNodes.map(String) };
+}
+
 async function applyBuildCode(input) {
-  let parsed;
+  let parsed = null;
   try {
-    parsed = decodeBuild(input);
+    parsed = decodePoeNinjaJson(input);
   } catch {
-    return false;
+    parsed = null;
+  }
+  if (!parsed) {
+    try {
+      parsed = decodeBuild(input);
+    } catch {
+      parsed = null;
+    }
+  }
+  if (!parsed) {
+    try {
+      parsed = await decodePoB2(input);
+    } catch {
+      parsed = null;
+    }
   }
   if (!parsed) return false;
+
+  let resolvedAscId = '';
   if (parsed.className) {
     if (el('class-select')) el('class-select').value = parsed.className.toLowerCase();
     if (el('hud-class-select')) el('hud-class-select').value = parsed.className.charAt(0).toUpperCase() + parsed.className.slice(1).toLowerCase();
@@ -199509,13 +199577,20 @@ async function applyBuildCode(input) {
       ascSel.length = 0;
       ascSel.add(new Option(t('ascNone'), ''));
       list.forEach(a => ascSel.add(new Option(a.name, a.id)));
-      ascSel.value = parsed.ascId || '';
+      if (parsed.ascId) {
+        const match = list.find(a => a.id === parsed.ascId || a.name.toLowerCase() === parsed.ascId.toLowerCase());
+        resolvedAscId = match ? match.id : '';
+      }
+      ascSel.value = resolvedAscId;
     }
   }
-  if (parsed.ascId) renderer.setAscendancy(parsed.ascId);
+  if (resolvedAscId) renderer.setAscendancy(resolvedAscId);
   graph.clearSelection();
   for (const k of parsed.keys) {
-    if (graph.getNode(k)) graph.selected.add(k);
+    const node = graph.getNode(String(k)) || graph.getNodeBySkill(k);
+    if (!node) continue;
+    if (node.key === graph.activeStartKey || node.key === graph.activeAscStartKey || node.type === 'classStart' || node.flags?.ascendancyStart) continue;
+    graph.selected.add(node.key);
   }
   graph.selectionChanged();
   renderSelection();

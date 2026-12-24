@@ -291,7 +291,7 @@ export class OfficialRenderer extends Renderer {
   }
 
   _drawImpl() {
-    if (!this.raw) return;
+    if (!this.raw || !this._masteryNodes || !this._skillNodes || !this._edgeCache) return;
     const c = this.ctx, sel = this.graph.selected;
     c.setTransform(1, 0, 0, 1, 0, 0);
     c.fillStyle = '#000';
